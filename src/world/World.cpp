@@ -3243,6 +3243,52 @@ u32 ResolveBackgroundActorUpdateInterval(const C3dActor& actor,
     return kBackgroundAnimVeryFarInterval;
 }
 
+void RenderEnergyCoatAura(const CWorld::BillboardScreenEntry& entry, u32 actorAlpha, u32 now)
+{
+    const CPc* actor = entry.actor;
+    if (!g_session.m_isEffectOn || !actor || !actor->m_isVisibleBody
+        || !actor->IsEnergyCoatStatusActive(now) || actorAlpha == 0) return;
+
+    const u32 elapsedMs = now - actor->m_energyCoatStatusStartTick;
+    const float fadeIn = (std::min)(1.0f, static_cast<float>(elapsedMs) / 300.0f);
+    const float phase = static_cast<float>(elapsedMs % 3600u) / 3600.0f * 6.2831853f;
+    const float visibility = static_cast<float>(actorAlpha) / 255.0f * fadeIn;
+    const float bodyHeight = (std::max)(1.0f, entry.baseY - entry.top);
+    const float halfWidth = (std::max)(bodyHeight * 0.34f, (entry.right - entry.left) * 0.58f);
+    // Reuse Soul Exhale's wisps as upward trails. The lower half stays open.
+    constexpr int kStreamsPerSide = 4;
+    constexpr int kTailCount = 5;
+    for (int side = 0; side < 2; ++side) {
+        const float sign = side == 0 ? -1.0f : 1.0f;
+        for (int stream = 0; stream < kStreamsPerSide; ++stream) {
+            const u32 cycleMs = 1500u + static_cast<u32>(stream) * 170u;
+            const u32 offsetMs = static_cast<u32>(stream) * 470u + static_cast<u32>(side) * 310u;
+            const float head = static_cast<float>((elapsedMs + offsetMs) % cycleMs) / cycleMs;
+            for (int index = kTailCount - 1; index >= 0; --index) {
+                const float tail = static_cast<float>(index) / (kTailCount - 1);
+                const float progress = std::fmod(head - tail * 0.12f + 1.0f, 1.0f);
+                if (progress <= 0.0f || progress >= 1.0f) continue;
+                const float crown = (std::max)(0.0f, (progress - 0.55f) / 0.45f);
+                const float curve = std::sqrt((std::max)(0.0f, 1.0f - crown * crown));
+                const float sway = std::sin(progress * 9.0f + stream * 1.7f + side * 0.8f);
+                const float envelope = (std::min)(1.0f,
+                    (std::min)(progress / 0.12f, (1.0f - progress) / 0.14f));
+                const float radius = bodyHeight * (0.060f + stream * 0.008f) * (1.0f - tail * 0.35f);
+                const float opacity = visibility * envelope * (1.0f - tail * 0.35f)
+                    * (0.95f + 0.05f * std::sin(phase + stream));
+                tlvertex3d anchor{};
+                anchor.x = entry.baseX + sign * (halfWidth * curve * (0.9f + stream * 0.07f)
+                    + sway * bodyHeight * 0.025f);
+                anchor.y = entry.baseY - bodyHeight * (0.20f + progress * 0.96f);
+                anchor.z = (std::max)(0.0f, entry.baseZ - kActorBillboardDepthBias);
+                anchor.oow = entry.baseOow;
+                RenderSoulWisp(anchor, radius, opacity, tail, sign * (12.0f + sway * 16.0f),
+                    0x90D8FFu, 0xD8F4FFu, true, entry.depthKey);
+            }
+        }
+    }
+}
+
 bool RenderCachedBillboard(const CWorld::BillboardScreenEntry& entry)
 {
     CPc* actor = entry.actor;
@@ -3335,6 +3381,7 @@ bool RenderCachedBillboard(const CWorld::BillboardScreenEntry& entry)
         g_renderer.AddRP(face, 1, useFaceBlend);
         return true;
     };
+    RenderEnergyCoatAura(entry, alpha, now);
     const bool rendered = submit(billboardColor, 0.0f, 0.0f, D3DBLEND_INVSRCALPHA);
     const auto submitGlow = [&](u32 color, float opacity, float haloRadius) {
         const u32 glowColor = (static_cast<u32>(alpha * opacity) << 24) | color;

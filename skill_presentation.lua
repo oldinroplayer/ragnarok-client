@@ -284,6 +284,13 @@ return {
                     saturation_percent = 0,
                     tint = 0x4080FF,
                 },
+                {
+                    effect_id = 50188,
+                    str = [[data\texture\effect\new_fatal_menace\new_fatal_menace_cast\new_fatal_menace_cast.str]],
+                    wav = [[data\wav\effect\ef_beginspell.wav]],
+                    saturation_percent = 0,
+                    tint = 0x4080FF,
+                },
             },
         },
         [469] = { -- SK_WZ_ILLUSIONARYBLADES
@@ -1037,14 +1044,16 @@ return {
         [157] = { -- SK_MG_ENERGYCOAT
             name = "Energy Coat",
             source = {
-                {
-                    effect_id = 2099,
-                    str = [[data\texture\effect\venom_swamp\venom_swamp_cast_bottom\venom_swamp_cast_bottom.str]],
-                    bottom_effect = true,
-                },
+                -- {
+                --     effect_id = 2099,
+                --     str = [[data\texture\effect\venom_swamp\venom_swamp_cast_bottom\venom_swamp_cast_bottom.str]],
+                --     bottom_effect = true,
+                -- },
                 {
                     effect_id = 2100,
-                    str = [[data\texture\effect\venom_swamp\venom_swamp_cast\venom_swamp_cast.str]],
+                    str = [[data\texture\effect\allbloom\allbloom_cast\allbloom_cast.str]],
+                    saturation_percent = 0,
+                    tint = 0x4080FF,
                 },
             },
         },
@@ -2086,10 +2095,21 @@ return {
             skill_motion_type = 1,
             motion_type = 1,
             server_notified = true,
+            source_server_notified = false,
+            source = {
+                {
+                    effect_id = 50189,
+                    str = [[data\texture\effect\competentia\competentia_cast\competentia_cast.str]],
+                    saturation_percent = 0,
+                    tint = 0xB478FF,
+                },
+            },
             target = {
                 {
                     effect_id = 2002,
-                    str = [[data\texture\effect\new_comet\new_comet_cast\new_comet_cast.str]],
+                    str = [[data\texture\effect\competentia\competentia_loop\competentia_loop.str]],
+                    saturation_percent = 0,
+                    tint = 0xB478FF,
                     wav = [[data\wav\ag_climax.wav]],
                 }
             },
@@ -2105,7 +2125,8 @@ return {
                 },
                 {
                     effect_id = 2085,
-                    str = [[data\texture\effect\ardor\ardor_cast_bottom\ardor_cast_bottom.str]],
+                    str = [[data\texture\effect\adv_protection\adv_protection_cast_bottom\adv_protection_cast_bottom.str]],
+                    tint = 0xFF4040,
                     bottom_effect = true,
                     bottom_offset_px = 25,
                 }
@@ -2116,16 +2137,20 @@ return {
             cast_motion_type = 1,
             skill_motion_type = 1,
             motion_type = 1,
-            server_notified = true,
+            -- server_notified = true,
             target = {
                 {
                     effect_id = 2009,
                     str = [[data\texture\effect\judgement_cross\judgement_cross_cast\judgement_cross_cast.str]],
+                    saturation_percent = 0,
+                    tint = 0xFF4040,
                     wav = [[data\wav\effect\rush.wav]],
                 },
                 {
                     effect_id = 2030,
                     str = [[data\texture\effect\adv_protection\adv_protection_cast_bottom\adv_protection_cast_bottom.str]],
+                    saturation_percent = 0,
+                    tint = 0xFF4040,
                     bottom_effect = true,
                     bottom_offset_px = 25,
                 }
@@ -2137,17 +2162,21 @@ return {
             skill_motion_type = 1,
             motion_type = 1,
             server_notified = true,
-            target = {
-                {
-                    effect_id = 2010,
-                    str = [[data\texture\effect\madness_crusher\madness_crusher\madness_crusher.str]],
-                },
+            source_server_notified = false,
+            target_server_notified = false,
+            source = {
                 {
                     effect_id = 2054,
                     str = [[data\texture\effect\madness_crusher\madness_crusher_bottom\madness_crusher_bottom.str]],
                     bottom_effect = true,
                     bottom_offset_px = 25,
                 }
+            },
+            target = {
+                {
+                    effect_id = 2010,
+                    str = [[data\texture\effect\madness_crusher\madness_crusher\madness_crusher.str]],
+                },
             },
         },
         [61] = {

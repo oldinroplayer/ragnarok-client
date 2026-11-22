@@ -468,7 +468,8 @@ void SubmitScreenQuadPivot(const tlvertex3d& anchor,
     D3DBLEND destBlend,
     float alphaSortKey,
     int renderFlags,
-    float depthBias = 0.0f)
+    float depthBias = 0.0f,
+    bool useFaceBlend = false)
 {
     if (!texture || texture == &CTexMgr::s_dummy_texture) {
         return;
@@ -484,7 +485,8 @@ void SubmitScreenQuadPivot(const tlvertex3d& anchor,
             color,
             destBlend,
             alphaSortKey,
-            renderFlags);
+            renderFlags,
+            useFaceBlend);
         return;
     }
 
@@ -526,7 +528,7 @@ void SubmitScreenQuadPivot(const tlvertex3d& anchor,
         vert.tv = uvs[index][1];
     }
 
-    g_renderer.AddRP(face, renderFlags);
+    g_renderer.AddRP(face, renderFlags, useFaceBlend);
 }
 
 void SubmitScreenQuad(const tlvertex3d& anchor,
@@ -2915,7 +2917,8 @@ bool RenderSpearProjectile(const tlvertex3d& anchor, float directionX, float dir
 }
 
 bool RenderSoulWisp(const tlvertex3d& anchor, float radiusPixels, float alpha,
-    float tail, float angleDegrees, u32 color, u32 coreColor)
+    float tail, float angleDegrees, u32 color, u32 coreColor,
+    bool depthSorted, float alphaSortKey)
 {
     if (!std::isfinite(radiusPixels) || radiusPixels <= 0.0f) return false;
     CTexture* cloudTexture = GetSoftGlowTexture(true);
@@ -2927,14 +2930,16 @@ bool RenderSoulWisp(const tlvertex3d& anchor, float radiusPixels, float alpha,
     tail = std::clamp(tail, 0.0f, 1.0f);
     tlvertex3d soulAnchor = anchor;
     soulAnchor.z = (std::max)(0.0f, soulAnchor.z - kEffectSpriteDepthBias);
+    const int renderFlags = depthSorted ? 1 : (1 | 4);
     const float size = radiusPixels * (2.4f + tail * 1.8f);
     const u32 cloudColor = (static_cast<u32>(alpha * 130.0f) << 24) | (color & 0x00FFFFFFu);
     SubmitScreenQuadPivot(soulAnchor, cloudTexture, size * 0.5f, size * 0.4f,
-        size, size * 0.8f, angleDegrees, cloudColor, D3DBLEND_ONE, 0.0f, 1 | 4);
+        size, size * 0.8f, angleDegrees, cloudColor, D3DBLEND_ONE, alphaSortKey, renderFlags,
+        0.0f, depthSorted);
     const float coreSize = radiusPixels * (0.7f + tail * 0.3f);
     const u32 brightCoreColor = (static_cast<u32>(alpha * 150.0f) << 24) | (coreColor & 0x00FFFFFFu);
     SubmitScreenQuad(soulAnchor, coreTexture, 0.0f, 0.0f, coreSize, coreSize,
-        brightCoreColor, D3DBLEND_ONE, 0.0f, 1 | 4);
+        brightCoreColor, D3DBLEND_ONE, alphaSortKey, renderFlags, depthSorted);
     return true;
 }
 
@@ -4460,15 +4465,6 @@ void CRagEffect::Init(CRenderObject* master, int effectId, const vector3d& delta
         m_presentationTexture = ResolveEffectTextureCandidates({ "data\\texture\\effect\\freeze_a.bmp" }, true);
         RefreshBloodsportMist();
         break;
-    case kRagEffectEnergyCoatAura:
-        m_handler = Handler::EnergyCoatAura;
-        // This BMP has a black background. Use a separate alpha-converted texture
-        // so dark smoke blends softly without drawing its rectangular background.
-        m_presentationTexture = g_texMgr.GetTexture("data\\texture\\effect\\freeze_a.bmp", true);
-        if (!m_presentationTexture || m_presentationTexture == &CTexMgr::s_dummy_texture) {
-            m_presentationTexture = GetSoftGlowTexture(true);
-        }
-        break;
     case 457: // EF_JUMPKICK: actor motion and sound, without a texture/STR.
         m_handler = Handler::JumpKick;
         m_duration = 15;
@@ -5025,8 +5021,7 @@ void CRagEffect::ApplySkillLevelTint(int level)
 
 void CRagEffect::DetachFromMaster(CRenderObject* knownMaster)
 {
-    if (IsSkillUnitArea() || m_type == kRagEffectDevotionLink || m_type == kRagEffectEnergyCoatAura
-        || m_type == kRagEffectMagicCell
+    if (IsSkillUnitArea() || m_type == kRagEffectDevotionLink || m_type == kRagEffectMagicCell
         || IsFreezeStatusLoop() || IsSphereStatusEffect()) Cancel();
     for (auto& component : m_componentEffects) {
         component->DetachFromMaster(knownMaster);
@@ -7222,7 +7217,7 @@ u8 CRagEffect::OnProcess()
         }
     }
     if ((m_handler == Handler::GuardSphere || m_handler == Handler::GroundCircle || m_handler == Handler::StealthFieldFog
-            || m_handler == Handler::GrandCross || m_handler == Handler::EnergyCoatAura
+            || m_handler == Handler::GrandCross
             || (m_handler == Handler::EzStr && m_presentationRotationSpeed != 0.0f)) && !m_presentationStarted) {
         m_presentationStarted = true;
         m_presentationStartTick = timeGetTime();
@@ -7339,10 +7334,6 @@ u8 CRagEffect::OnProcess()
         // Standalone effect notifications (including remote actors without a
         // status packet) last until the next five-second server notification.
         return now - m_bloodsportMistLastNotifyTick < kBloodsportMistNotifyDurationMs ? 1 : 0;
-    }
-    if (m_handler == Handler::EnergyCoatAura) {
-        const auto* actor = dynamic_cast<const CGameActor*>(ResolveCurrentMaster());
-        return actor && actor->IsEnergyCoatStatusActive(now) ? 1 : 0;
     }
     if (m_handler == Handler::SonicWave) {
         const auto& wave = m_proceduralPresentation->sonicWave;
@@ -7668,7 +7659,6 @@ void CRagEffect::SendMsg(CGameObject*, int msg, msgparam_t par1, msgparam_t, msg
             || m_handler == Handler::SpriteFlash
             || m_handler == Handler::SpriteGlow || m_handler == Handler::CastCone
             || m_handler == Handler::DanceRays || m_handler == Handler::JumpKick
-            || m_handler == Handler::EnergyCoatAura
             || m_handler == Handler::RecoveryHp || m_handler == Handler::RecoverySp) {
             Cancel();
         }
@@ -7819,12 +7809,10 @@ void CRagEffect::RenderStatusMist(const matrix& viewMatrix)
     if (!g_session.m_isEffectOn || !m_presentationStarted || !m_presentationTexture) return;
     const u32 now = timeGetTime();
     const auto* actor = dynamic_cast<const CGameActor*>(ResolveCurrentMaster());
-    const bool energyCoat = m_handler == Handler::EnergyCoatAura;
-    if (energyCoat && (!actor || !actor->IsEnergyCoatStatusActive(now))) return;
-    if (!energyCoat && m_bloodsportMistStatusOwned && (!actor || !actor->IsBloodsportStatusActive(now))) return;
+    if (m_bloodsportMistStatusOwned && (!actor || !actor->IsBloodsportStatusActive(now))) return;
     if (actor && (!actor->m_isVisible || !actor->m_isVisibleBody)) return;
     const u32 notifyElapsedMs = now - m_bloodsportMistLastNotifyTick;
-    const bool statusOwned = energyCoat || m_bloodsportMistStatusOwned;
+    const bool statusOwned = m_bloodsportMistStatusOwned;
     if (!statusOwned && notifyElapsedMs >= kBloodsportMistNotifyDurationMs) return;
 
     const u32 elapsedMs = now - m_presentationStartTick;
@@ -7832,11 +7820,7 @@ void CRagEffect::RenderStatusMist(const matrix& viewMatrix)
     const float fadeOut = statusOwned ? 1.0f
         : (std::min)(1.0f, static_cast<float>(kBloodsportMistNotifyDurationMs - notifyElapsedMs) / 400.0f);
     const float actorAlpha = actor ? static_cast<float>(actor->GetHideFadeAlpha(now)) / 255.0f : 1.0f;
-    const COLORREF tint = energyCoat ? RGB(24, 48, 112) : RGB(255, 24, 16);
-    // Alpha blending keeps Energy Coat's smoke dark even over bright terrain.
-    const D3DBLEND destBlend = energyCoat ? D3DBLEND_INVSRCALPHA : D3DBLEND_ONE;
-    const int renderFlags = energyCoat ? 1 : (1 | 4);
-    const float mistScale = energyCoat ? 0.6f : 1.0f;
+    const COLORREF tint = RGB(255, 24, 16);
     const vector3d base = ResolveBasePosition();
     constexpr int kMistCount = 10;
     for (int index = 0; index < kMistCount; ++index) {
@@ -7844,19 +7828,19 @@ void CRagEffect::RenderStatusMist(const matrix& viewMatrix)
         const float progress = static_cast<float>(phaseMs) / kStatusMistCycleMs;
         const float envelope = std::sin(kPi * progress);
         const float angle = static_cast<float>(index) * 2.399963f + progress * 1.2f;
-        const float radius = (5.0f + envelope * 3.0f) * mistScale;
+        const float radius = 5.0f + envelope * 3.0f;
         const vector3d center = { base.x + std::cos(angle) * radius,
             base.y - 3.0f - progress * 18.0f, base.z + std::sin(angle) * radius };
         tlvertex3d anchor{};
         if (!ProjectPoint(center, viewMatrix, &anchor)) continue;
         const float pixelRatio = ResolveEffectPixelRatio(anchor);
         if (!std::isfinite(pixelRatio) || pixelRatio <= 0.0f) continue;
-        const float width = (72.0f + progress * 56.0f) * pixelRatio * mistScale;
-        const float height = (100.0f + progress * 56.0f) * pixelRatio * mistScale;
+        const float width = (72.0f + progress * 56.0f) * pixelRatio;
+        const float height = (100.0f + progress * 56.0f) * pixelRatio;
         const unsigned int alpha = static_cast<unsigned int>(envelope * fadeIn * fadeOut * actorAlpha * 140.0f);
         SubmitScreenQuadPivot(anchor, m_presentationTexture, width * 0.5f, height * 0.5f,
             width, height, index * 37.0f + progress * 70.0f,
-            PackColor(alpha, tint), destBlend, energyCoat ? anchor.oow : 0.0f, renderFlags);
+            PackColor(alpha, tint), D3DBLEND_ONE, 0.0f, 1 | 4);
     }
 }
 
@@ -8626,7 +8610,7 @@ void CRagEffect::Render(matrix* viewMatrix)
     if (m_handler == Handler::DevotionLink) RenderDevotionLink(*viewMatrix);
     if (m_handler == Handler::CastCone) RenderCastCone(*viewMatrix);
     if (m_handler == Handler::DanceRays) RenderDanceRays(*viewMatrix);
-    if (m_handler == Handler::BloodsportMist || m_handler == Handler::EnergyCoatAura) RenderStatusMist(*viewMatrix);
+    if (m_handler == Handler::BloodsportMist) RenderStatusMist(*viewMatrix);
     if (m_handler == Handler::StealthFieldFog) RenderStealthFieldFog(*viewMatrix);
     if (m_handler == Handler::RecoveryHp || m_handler == Handler::RecoverySp) {
         RenderRecoverySparkles(*viewMatrix);

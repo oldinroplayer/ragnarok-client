@@ -19,7 +19,8 @@ struct tlvertex3d;
 // Shares the effect SPR/ACT frame cache with the world projectile renderer.
 bool RenderSpearProjectile(const tlvertex3d& anchor, float directionX, float directionY, float alpha);
 bool RenderSoulWisp(const tlvertex3d& anchor, float radiusPixels, float alpha,
-    float tail, float angleDegrees, u32 color, u32 coreColor);
+    float tail, float angleDegrees, u32 color, u32 coreColor,
+    bool depthSorted = false, float alphaSortKey = 0.0f);
 
 enum EFFECTPRIMID {
     PP_3DCIRCLE = 0,
@@ -98,7 +99,6 @@ constexpr int kRagEffectVerdureTrap = 50015;
 constexpr int kRagEffectMilleniumShields = 50016; // Status-owned Holy Shield loop.
 constexpr int kRagEffectGospelArea = 50017; // Caster-owned visual, kept alive by Gospel units.
 constexpr int kRagEffectDevotionLink = 50019; // Links from the server's ZC_DEVOTIONLIST.
-constexpr int kRagEffectEnergyCoatAura = 50020; // Status-owned dark blue smoke.
 // Shared with Frost Diver's target effects in skill_presentation.lua.
 constexpr int kRagEffectFrozenWater = 50025;
 constexpr int kRagEffectFrozenCast = 50026;
@@ -315,7 +315,6 @@ private:
         CastCone,
         DanceRays,
         BloodsportMist,
-        EnergyCoatAura,
         MagicCell,
         StealthFieldFog,
         JumpKick,

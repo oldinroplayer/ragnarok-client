@@ -4578,8 +4578,7 @@ CRagEffect* CAbleToMakeEffect::LaunchEffect(int effectId, vector3d deltaPos, flo
     const bool freezeStatusEffect = (effectId == kRagEffectFrozenWater || effectId == kRagEffectFrozenCast
         || effectId == kRagEffectFrostbite)
         && actor && actor->IsFreezeStatusActive();
-    if (effectId == kRagEffectMilleniumShields || effectId == kRagEffectEnergyCoatAura
-        || effectId == kRagEffectMagicCell
+    if (effectId == kRagEffectMilleniumShields || effectId == kRagEffectMagicCell
         || (effectId >= kRagEffectSphereSlotFirst && effectId <= kRagEffectSphereSlotLast)
         || freezeStatusEffect) {
         // Status refreshes and frame updates keep one continuous aura.
@@ -5005,11 +5004,6 @@ void CGameActor::SetEnergyCoatStatus(bool active, u32 remainingMs)
     m_energyCoatStatusStartTick = timeGetTime();
     // Legacy 0196 and infinite timers wait for the removal notification.
     m_energyCoatStatusDurationMs = active && remainingMs != 0xFFFFFFFFu ? remainingMs : 0;
-    if (IsEnergyCoatStatusActive(m_energyCoatStatusStartTick)) {
-        LaunchEffect(kRagEffectEnergyCoatAura);
-    } else {
-        RemoveEffectById(kRagEffectEnergyCoatAura);
-    }
 }
 
 bool CGameActor::IsEnergyCoatStatusActive(u32 now) const
@@ -5105,14 +5099,8 @@ void CGameActor::ProcessStatusEffects()
         }
     }
 
-    if (m_energyCoatStatusActive) {
-        if (!IsEnergyCoatStatusActive(timeGetTime())) {
-            SetEnergyCoatStatus(false, 0);
-        } else if (g_session.m_isEffectOn) {
-            LaunchEffect(kRagEffectEnergyCoatAura);
-        } else {
-            RemoveEffectById(kRagEffectEnergyCoatAura);
-        }
+    if (m_energyCoatStatusActive && !IsEnergyCoatStatusActive(timeGetTime())) {
+        SetEnergyCoatStatus(false, 0);
     }
 
     if (m_milleniumShieldsStatusActive) {
