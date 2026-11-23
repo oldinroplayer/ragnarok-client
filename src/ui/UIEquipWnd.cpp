@@ -67,8 +67,8 @@ constexpr const char* kUiKorPrefix =
     "\\";
 
 constexpr int kSlotIconSize = 32;
-constexpr int kSlotVerticalSpacing = 5;
-constexpr int kEquipSlotRowCount = 5;
+constexpr int kSlotVerticalSpacing = 3;
+constexpr int kEquipSlotRowCount = 6;
 constexpr int kEquipSlotBaseY = 19;
 constexpr int kEquipSlotLegacyStep = 32;
 constexpr int kCenterPanelLeft = 98;
@@ -83,7 +83,7 @@ struct EquipSlotDefLocal {
     int costumeMask = 0;
 };
 
-constexpr std::array<EquipSlotDefLocal, 10> kEquipSlots = {{
+constexpr std::array<EquipSlotDefLocal, 11> kEquipSlots = {{
     { 256, 8, 19, 0x0400 },    // head upper / costume head upper
     { 1, 8, 51, 0x1000 },      // head lower / costume head lower
     { 4, 8, 115, 0x2000 },     // garment / costume garment
@@ -94,6 +94,7 @@ constexpr std::array<EquipSlotDefLocal, 10> kEquipSlots = {{
     { 64, 240, 115 },  // shoes
     { 128, 240, 147 }, // accessory right
     { 2, 8, 83 },      // weapon
+    { ITEM_INFO::kAmmoWearLocation, 8, 179 }, // ammunition
 }};
 
 bool IsLeftEquipSlot(const EquipSlotDefLocal& slot)
@@ -1164,7 +1165,7 @@ void UIEquipWnd::OnCreate(int x, int y)
     }
 
     if (m_backgroundFull.IsValid()) {
-        m_fullHeight = kTitleBarHeight + m_backgroundFull.height;
+        m_fullHeight = (std::max)(kWindowHeight, kTitleBarHeight + m_backgroundFull.height);
         Resize(m_backgroundFull.width, m_fullHeight);
     }
 
@@ -1326,6 +1327,16 @@ void UIEquipWnd::OnDraw()
             if (drawItem) {
                 if (const shopui::BitmapPixels* icon = GetItemIcon(*drawItem)) {
                     shopui::DrawBitmapPixelsTransparent(hdc, *icon, slotRect);
+                }
+
+                if (drawItem->IsAmmunition() && drawItem->m_num > 1) {
+                    const std::string countText = std::to_string(drawItem->m_num);
+                    const UINT countFormat = DT_RIGHT | DT_BOTTOM | DT_SINGLELINE | DT_NOPREFIX;
+                    RECT countRect{ slotRect.left, slotRect.bottom - 13, slotRect.right - 1, slotRect.bottom - 1 };
+                    RECT shadowRect = countRect;
+                    OffsetRect(&shadowRect, 1, 1);
+                    DrawWindowTextRect(hdc, shadowRect, countText, RGB(255, 255, 255), countFormat);
+                    DrawWindowTextRect(hdc, countRect, countText, RGB(34, 46, 80), countFormat);
                 }
 
                 const bool leftColumn = IsLeftEquipSlot(kEquipSlots[i]);
@@ -1658,6 +1669,7 @@ bool UIEquipWnd::GetDisplayDataForQt(DisplayData* outData) const
                 slot.occupied = true;
                 slot.hovered = static_cast<int>(i) == m_hoveredSlot;
                 slot.itemId = drawItem->GetItemId();
+                slot.count = drawItem->IsAmmunition() ? drawItem->m_num : 0;
                 slot.label = drawItem->GetEquipDisplayName();
             }
             data.displaySlots.push_back(slot);
@@ -1950,7 +1962,7 @@ std::vector<const ITEM_INFO*> UIEquipWnd::BuildSlotAssignments() const
     };
     const std::list<ITEM_INFO>& items = g_session.GetInventoryItems();
     for (const ITEM_INFO& item : items) {
-        if (item.m_wearLocation == 0 || !IsEquipTabType(item.m_itemType)) {
+        if (item.m_wearLocation == 0 || (!IsEquipTabType(item.m_itemType) && !item.IsAmmunition())) {
             continue;
         }
         equipped.push_back(&item);
@@ -1990,6 +2002,7 @@ std::vector<const ITEM_INFO*> UIEquipWnd::BuildSlotAssignments() const
     assignByMask(16);
     assignByMask(64);
     assignByMask(128);
+    assignByMask(ITEM_INFO::kAmmoWearLocation);
 
     // Fallback fill for uncommon masks that still overlap known slots.
     for (const ITEM_INFO* item : equipped) {

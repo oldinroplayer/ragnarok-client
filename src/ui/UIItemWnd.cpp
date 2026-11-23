@@ -917,7 +917,7 @@ void UIItemWnd::OnLBtnDblClk(int x, int y)
                         0) != 0) {
                     return;
                 }
-            } else if (item && IsEquipTabType(item->m_itemType)) {
+            } else if (item && (IsEquipTabType(item->m_itemType) || item->IsAmmunition())) {
                 if (item->m_wearLocation != 0) {
                     if (g_modeMgr.SendMsg(
                             CGameMode::GameMsg_RequestUnequipInventoryItem,
@@ -977,7 +977,7 @@ void UIItemWnd::TryActivateItemAtPoint(int x, int y)
         return;
     }
 
-    if (IsEquipTabType(item->m_itemType)) {
+    if (IsEquipTabType(item->m_itemType) || item->IsAmmunition()) {
         if (item->m_wearLocation != 0) {
             g_modeMgr.SendMsg(
                 CGameMode::GameMsg_RequestUnequipInventoryItem,

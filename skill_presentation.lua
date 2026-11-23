@@ -13,6 +13,7 @@
 -- Per-attachment *_server_notified overrides allow locally played caster effects.
 -- source_once_per_cast = true plays the caster's motion, shout, and source effects once per cast.
 -- source_presentation = false skips caster motion, skill-name shouts, and casting/source effects.
+-- shout overrides the exact overhead text, including punctuation; omitted uses name plus "!!".
 -- damage_number_delay_ms = 0 adds a display-only delay to skill damage numbers.
 -- casting effects attach to the caster for the cast's duration and stop together.
 -- casting_ground effects share that lifetime but stay at the targeted ground cell.
@@ -62,7 +63,7 @@ end
 
 local function elemental_hit_effect(tint)
     return {
-        str = [[data\texture\effect\acidified_zone_water\acidified_zone_water_water\acidified_zone_water_water.str]],
+        str = [[data\texture\effect\4ig_oleumsanctum\oleumsanctum_hit\oleumsanctum_hit.str]],
         saturation_percent = tint and 0 or 100,
         tint = tint,
     }
@@ -80,6 +81,25 @@ local elemental_invocation_tints = {
     [3] = elemental_summon_tints[3],
     [4] = elemental_summon_tints[4],
 }
+
+local function insignia_presentation(name, effect_id, tint)
+    return {
+        name = name,
+        shout = name,
+        ground_server_notified = true, -- The visible center ground unit owns playback and removal.
+        ground = {
+            {
+                effect_id = effect_id,
+                str = [[data\texture\effect\ardor\ardor_bottom\ardor_bottom.str]],
+                bottom_effect = true,
+                bottom_offset_px = 0,
+                loop = true,
+                saturation_percent = tint and 0 or 100,
+                tint = tint,
+            },
+        },
+    }
+end
 
 local tetra_vortex_presentation = {
     name = "Tetra Vortex",
@@ -113,6 +133,22 @@ return {
         [2460] = { -- SK_SA_SUMMONELEMENTAL
             wav = [[data\wav\effect\ef_beginspell.wav]],
             trigger = "casting",
+        },
+        [2465] = { -- SK_SA_FIREINSIGNIA
+            wav = [[data\wav\effect\ef_fireball.wav]],
+            trigger = "ground_cast",
+        },
+        [2466] = { -- SK_SA_WATERNSIGNIA
+            wav = [[data\wav\effect\bo_acidified_zone_water.wav]],
+            trigger = "ground_cast",
+        },
+        [2467] = { -- SK_SA_WINDINSIGNIA
+            wav = [[data\wav\effect\]] .. "s\192\207\183\186\198\174\184\175\191\246\197\169.wav",
+            trigger = "ground_cast",
+        },
+        [2468] = { -- SK_SA_EARTHINSIGNIA
+            wav = [[data\wav\_stone_explosion.wav]],
+            trigger = "ground_cast",
         },
         [2222] = { -- SK_SO_SUMMONELEMENTALSPHERES
             wav = [[data\wav\effect\ef_napalmbeat.wav]],
@@ -306,6 +342,11 @@ return {
                     tint = 0x80C0FF,
                 },
             },
+        },
+        [829] = { -- SK_SA_ELEMENTALACTION2: its completion packet names the elemental as the source.
+            name = "Elemental Action II",
+            shout = "Elemental Action II!",
+            skill_motion_type = 7,
         },
         [905] = { -- SK_SA_ELEMENTALCONTROL
             name = "Elemental Control",
@@ -552,6 +593,10 @@ return {
                 },
             },
         },
+        [2465] = insignia_presentation("Fire Insignia", 50190), -- SK_SA_FIREINSIGNIA: authored colors.
+        [2466] = insignia_presentation("Water Insignia", 50191, elemental_summon_tints[3]), -- SK_SA_WATERNSIGNIA: blue.
+        [2467] = insignia_presentation("Wind Insignia", 50192, elemental_summon_tints[2]), -- SK_SA_WINDINSIGNIA: cerulean.
+        [2468] = insignia_presentation("Earth Insignia", 50193, 0xB47844), -- SK_SA_EARTHINSIGNIA: brown.
         [482] = { -- SK_PF_MAGICSQUARED
             name = "Magic Squared",
             cast_motion_type = 1,
@@ -2576,7 +2621,6 @@ return {
         [50143] = elemental_hit_effect(), -- Water: original colors.
         [50144] = { -- Earth.
             str = [[data\texture\effect\new_strantumtremor\new_strantumtremor_hit\new_strantumtremor_hit.str]],
-            play_count = 2,
             saturation_percent = 0,
             tint = 0xB47844,
         },
@@ -2587,22 +2631,22 @@ return {
             str = [[data\texture\effect\new_varetyrspear\new_varetyrspear_cast\new_varetyrspear_cast.str]],
         },
         [50147] = { -- Poison.
-            str = [[data\texture\effect\serpens\serpens_cast\serpens_cast.str]],
+            str = [[data\texture\effect\absolute_zephyr\absolute_zephyr_hit\absolute_zephyr_hit.str]],
             saturation_percent = 0,
             tint = 0xD3A6FF,
         },
         [50148] = { -- Holy.
-            str = [[data\texture\effect\hawkvumerang\hawkvumerang_start\hawkvumerang_start.str]],
-            saturation_percent = 0,
-            tint = 0xA0D8FF,
-        },
-        [50149] = { -- Dark: original colors.
-            str = [[data\texture\effect\4abc_abyss_slayer\abyss_slayer_cast\abyss_slayer_cast.str]],
-        },
-        [50150] = { -- Ghost.
-            str = [[data\texture\effect\new_hit\new_criticalattack\new_criticalattack.str]],
+            str = [[data\texture\effect\acidified_zone_wind\acidified_zone_wind_hit\acidified_zone_wind_hit.str]],
             saturation_percent = 0,
             tint = 0xFFFFFF,
+        },
+        [50149] = { -- Dark: original colors.
+            str = [[data\texture\effect\abyss_square\abyss_square_hit\abyss_square_hit.str]],
+        },
+        [50150] = { -- Ghost.
+            str = [[data\texture\effect\arbitrium\arbitrium_hit\arbitrium_hit.str]],
+            saturation_percent = 0,
+            tint = 0xFFFF00,
         },
         [50131] = { -- Spell Fist: Fire Bolt.
             str = [[data\texture\effect\new_spellfist\new_spellfist_fire\new_spellfist_fire.str]],

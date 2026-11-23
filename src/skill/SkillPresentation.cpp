@@ -758,6 +758,7 @@ struct PresentationCatalog {
             const int entry = lua_gettop(state);
             if (!ReadIdKey(state, id, error) || id > 65535 || !lua_istable(state, entry)
                 || !ReadString(state, entry, "name", skill.name, true, error)
+                || !ReadString(state, entry, "shout", skill.shout, false, error)
                 || !ReadBoolean(state, entry, "passive", skill.passive, error)
                 || !ReadBoolean(state, entry, "silence_hit_sound", skill.hitSoundEnabled, error)
                 || !ReadInteger(state, entry, "damage_number_delay_ms", skill.damageNumberDelayMs, error)

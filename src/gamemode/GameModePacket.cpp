@@ -82,6 +82,7 @@ constexpr u32 kActorChatBubbleMinLifetimeMs = 4500;
 constexpr u32 kActorChatBubbleMaxLifetimeMs = 8000;
 constexpr u32 kActorNameRequestCooldownMs = 1000;
 constexpr u16 kSkillIdSpellFist = 2445;
+constexpr u16 kSkillIdElementalAction2 = 829;
 constexpr u16 kSkillIdElementalJupitelThunder = 84;
 constexpr u16 kSkillIdElementalControl = 905;
 constexpr u16 kSkillIdElementalIcicle = 906;
@@ -1814,7 +1815,12 @@ bool BuildNormalInventoryItem(const PacketView& packet, const u8* entry, ITEM_IN
     outItem.m_itemType = entry[4];
     outItem.m_isIdentified = entry[5];
     outItem.m_num = ReadLE16(entry + 6);
-    outItem.m_wearLocation = ReadLE16(entry + 8);
+    // Stackable lists send the available equip location, not the worn state.
+    // Equipped ammunition is reported separately by ZC_EQUIP_ARROW (0x013C).
+    outItem.m_location = ReadLE16(entry + 8);
+    if (outItem.IsAmmunition()) {
+        outItem.m_location = ITEM_INFO::kAmmoWearLocation;
+    }
 
     const int entrySizeValue = ro::net::GetActiveStackableItemListEntrySize(packet.packetId);
     if (entrySizeValue <= 0) {
@@ -2436,8 +2442,8 @@ void HandleItemPickupAck(CGameMode& mode, const PacketView& packet)
     itemInfo.m_location = ReadLE16(packet.data + 19);
     itemInfo.m_wearLocation = 0;
     itemInfo.m_itemType = packet.data[21];
-    if (itemInfo.m_itemType == 10 || itemInfo.m_itemType == 16 || itemInfo.m_itemType == 17) {
-        itemInfo.m_wearLocation = 0x8000;
+    if (itemInfo.IsAmmunition()) {
+        itemInfo.m_location = ITEM_INFO::kAmmoWearLocation;
     }
     if (packet.packetLength >= 27) {
         itemInfo.m_deleteTime = static_cast<int>(ReadLE32(packet.data + 23));
@@ -2630,6 +2636,26 @@ void HandleEquipItemAck(CGameMode& mode, const PacketView& packet)
         itemIndex,
         static_cast<unsigned int>(wearLocation),
         result);
+}
+
+void HandleAmmoEquip(CGameMode& mode, const PacketView& packet)
+{
+    if (!packet.data || packet.packetLength < 4) {
+        return;
+    }
+
+    const unsigned int itemIndex = ReadLE16(packet.data + 2);
+    const ITEM_INFO* item = g_session.GetInventoryItemByIndex(itemIndex);
+    if (!item || !item->IsAmmunition()) {
+        return;
+    }
+
+    if (mode.m_waitingWearEquipAck == itemIndex) {
+        mode.m_waitingWearEquipAck = 0;
+    }
+    g_session.ClearInventoryWearLocationMask(ITEM_INFO::kAmmoWearLocation, itemIndex);
+    g_session.SetInventoryItemWearLocation(itemIndex, ITEM_INFO::kAmmoWearLocation);
+    DbgLog("[GameMode] ammunition equipped index=%u\n", itemIndex);
 }
 
 void HandleUnequipItemAck(CGameMode& mode, const PacketView& packet)
@@ -4107,6 +4133,16 @@ int ResolveQueuedCombatMessage(u8 actionType)
     return 133;
 }
 
+int ResolveEquippedArrowElement()
+{
+    for (const ITEM_INFO& item : g_session.GetInventoryItems()) {
+        if ((item.m_wearLocation & ITEM_INFO::kAmmoWearLocation) == 0) continue;
+        const CombatWeaponInfo* arrow = FindCombatWeaponInfo(static_cast<int>(item.GetItemId()));
+        return arrow && arrow->weaponType == -1 ? arrow->element : -1;
+    }
+    return -1;
+}
+
 int ResolveLegacyWeaponImpactElement(const CGameActor& sourceActor, bool offhand, int& weaponType)
 {
     // Other players' legacy appearances omit arrows and forged properties.
@@ -4127,12 +4163,7 @@ int ResolveLegacyWeaponImpactElement(const CGameActor& sourceActor, bool offhand
 
     // Bow/instrument damage follows the equipped arrow, including neutral arrows.
     if (weaponType == 11 || weaponType == 13) {
-        for (const ITEM_INFO& item : g_session.GetInventoryItems()) {
-            if ((item.m_wearLocation & 0x8000) == 0) continue;
-            const CombatWeaponInfo* arrow = FindCombatWeaponInfo(static_cast<int>(item.GetItemId()));
-            return arrow && arrow->weaponType == -1 ? arrow->element : -1;
-        }
-        return -1;
+        return ResolveEquippedArrowElement();
     }
 
     bool poison = false, holy = false;
@@ -4216,7 +4247,7 @@ CombatHitAudio ResolveCombatHitAudio(const PacketView& packet, CGameActor* sourc
     return ApplySpellFistAttackElement(hit, sourceActor, skillId);
 }
 
-int ResolveElementalHitEffectId(const CombatHitAudio& hit, u16 skillId = 0)
+int ResolveElementalHitEffectId(const CombatHitAudio& hit, const CGameActor* sourceActor, u16 skillId = 0)
 {
     const SkillDamageAudio* skill = FindSkillDamageAudio(skillId);
     const bool weaponElementMagic = hit.kind == CombatDamageKind::Magic
@@ -4225,7 +4256,17 @@ int ResolveElementalHitEffectId(const CombatHitAudio& hit, u16 skillId = 0)
         return -1;
     }
 
-    const int element = hit.weaponImpactElement >= 0 ? hit.weaponImpactElement : hit.element;
+    int element = hit.weaponImpactElement >= 0 ? hit.weaponImpactElement : hit.element;
+    // Physical arrow notifications can carry the bow's neutral property even
+    // when elemental arrows are equipped. Resolve only the missing visual
+    // property here, before hit delays or ammunition changes can affect it.
+    const bool arrowAttack = hit.kind == CombatDamageKind::Physical && hit.player
+        && (hit.weaponType == 11 || hit.weaponType == 13)
+        && (skillId == 0 || (skill && skill->element == -1));
+    if (element <= 0 && arrowAttack && sourceActor && IsLocalActorId(sourceActor->m_gid)) {
+        const int arrowElement = ResolveEquippedArrowElement();
+        if (arrowElement >= 0) element = arrowElement;
+    }
     switch (element) {
     case 1: return 50143; // Water.
     case 2: return 50144; // Earth.
@@ -4239,13 +4280,13 @@ int ResolveElementalHitEffectId(const CombatHitAudio& hit, u16 skillId = 0)
     }
 }
 
-void EmitElementalHitEffects(CGameActor* targetActor, u16 skillId, int damage, u8 actionType,
+void EmitElementalHitEffects(CGameActor* sourceActor, CGameActor* targetActor, u16 skillId, int damage, u8 actionType,
     const std::vector<u32>& hitDelays, const CombatHitAudio& hitAudio)
 {
     if (!targetActor || damage <= 0 || actionType == kNotifyActLuckyDodge) {
         return;
     }
-    const int effectId = ResolveElementalHitEffectId(hitAudio, skillId);
+    const int effectId = ResolveElementalHitEffectId(hitAudio, sourceActor, skillId);
     if (effectId < 0) {
         return;
     }
@@ -4489,7 +4530,7 @@ void QueueTimedAttackHit(CGameActor* sourceActor,
     if (actionType != kNotifyActLuckyDodge) {
         hitInfo.hitAudio = hitAudio;
         hitInfo.playHitSound = damage > 0;
-        if (damage > 0) hitInfo.elementalHitEffectId = ResolveElementalHitEffectId(hitAudio);
+        if (damage > 0) hitInfo.elementalHitEffectId = ResolveElementalHitEffectId(hitAudio, sourceActor);
     }
     targetActor->QueueWillBeAttacked(hitInfo);
 }
@@ -5338,7 +5379,8 @@ void StartSkillSourceAnimation(CGameActor* actor, const vector3d* targetPos, int
             ? presentation->name : (metadata && !metadata->displayName.empty()
                 ? metadata->displayName : (learned ? learned->skillName : std::string()));
         if (!actor->BeginSkillPresentation(skillId, name, timeGetTime(),
-                presentation && presentation->sourceOncePerCast)) {
+                presentation && presentation->sourceOncePerCast,
+                presentation ? presentation->shout : std::string())) {
             return;
         }
     }
@@ -5646,9 +5688,9 @@ public:
           m_playDelays(std::move(playDelays)), m_startTick(timeGetTime()) {}
 
     CScheduledSkillSounds(CGameActor* target, const vector3d& position, const CombatHitAudio& hitAudio,
-        std::vector<u32> playDelays, std::string skillHitWavPath = {}, bool spellFistAttack = false)
+        std::vector<u32> playDelays, std::string skillHitWavPath = {}, u16 skillId = 0)
         : m_target(target), m_position(position), m_wavPath(std::move(skillHitWavPath)),
-          m_hitAudio(hitAudio), m_combatHit(true), m_spellFistAttack(spellFistAttack),
+          m_hitAudio(hitAudio), m_combatHit(true), m_skillId(skillId),
           m_playDelays(std::move(playDelays)), m_startTick(timeGetTime()) {}
 
     u8 OnProcess() override
@@ -5658,7 +5700,7 @@ public:
         while (m_nextPlay < m_playDelays.size() && elapsedMs >= m_playDelays[m_nextPlay]) {
             if (m_combatHit) {
                 const u32 randomValue = static_cast<u32>(std::rand());
-                const auto hitWaves = CombatHitWaves(m_hitAudio, randomValue, m_spellFistAttack);
+                const auto hitWaves = CombatHitWaves(m_hitAudio, randomValue, m_skillId);
                 for (const char* wave : hitWaves) {
                     if (wave) TryPlayEffectWaveAtPosition(m_position, wave);
                 }
@@ -5668,7 +5710,7 @@ public:
                         [this](const char* wave) { return wave && m_wavPath == wave; })) {
                     TryPlayEffectWaveAtPosition(m_position, m_wavPath);
                 }
-                if (m_spellFistAttack) {
+                if (m_skillId == kSpellFistAttackSkillId) {
                     if (const char* weaponWave = CombatWeaponWave(m_hitAudio.weaponType, randomValue)) {
                         TryPlayEffectWaveAtPosition(m_position, weaponWave);
                     }
@@ -5695,7 +5737,7 @@ private:
     std::string m_wavPath;
     CombatHitAudio m_hitAudio;
     bool m_combatHit = false;
-    bool m_spellFistAttack = false;
+    u16 m_skillId = 0;
     std::vector<u32> m_playDelays;
     u32 m_startTick;
     size_t m_nextPlay = 0;
@@ -5765,7 +5807,7 @@ static void PlaySkillDamageSounds(CGameMode& mode, u16 skillId, CGameActor* sour
     }
     mode.m_world->m_gameObjectList.push_back(new CScheduledSkillSounds(positionDamage ? nullptr : targetActor,
         position, hitAudio, std::move(hitDelays), presentation ? presentation->hitWavPath : std::string{},
-        skillId == kSpellFistAttackSkillId));
+        skillId));
 }
 
 // EzStr world effects do not emit audio from keyframes; timed casts no longer attach begin-spell STR (which
@@ -6214,7 +6256,7 @@ void HandleSkillDamageNotify(CGameMode& mode, const PacketView& packet)
         SpawnSoulStrikeProjectiles(mode, skillId, sourceActor, targetActor, targetActor->m_pos,
             displayHitCount, hitDelays);
     }
-    EmitElementalHitEffects(targetActor, skillId, damage, actionType, hitDelays, hitAudio);
+    EmitElementalHitEffects(sourceActor, targetActor, skillId, damage, actionType, hitDelays, hitAudio);
     PlaySkillDamageSounds(mode, skillId, sourceActor, targetActor, targetActor->m_pos,
         damage, actionType, std::move(hitDelays), hitAudio);
 
@@ -6316,7 +6358,7 @@ void HandleSkillDamagePositionNotify(CGameMode& mode, const PacketView& packet)
     }
 
     EmitGroundSkillEffects(mode, skillId, level, impactPos, displayHitCount);
-    EmitElementalHitEffects(targetActor, skillId, damage, actionType, hitDelays, hitAudio);
+    EmitElementalHitEffects(sourceActor, targetActor, skillId, damage, actionType, hitDelays, hitAudio);
     PlaySkillDamageSounds(mode, skillId, sourceActor, targetActor, impactPos,
         damage, actionType, std::move(hitDelays), hitAudio, true);
     DbgLog("[GameMode] skill damage pos src=%u dst=%u skill=%u level=%u damage=%d div=%u cell=(%d,%d)\n",
@@ -6385,6 +6427,22 @@ void HandleSkillNoDamageNotify(CGameMode& mode, const PacketView& packet)
     const u32 dstGid = ReadLE32(packet.data + 6);
     const u32 srcGid = ReadLE32(packet.data + 10);
     const u8 result = packet.data[14];
+
+    if (skillId == kSkillIdElementalAction2) {
+        if (result != 0) {
+            // This command's acknowledgement comes from the elemental itself.
+            // Display the command on its summoner without replacing the elemental's insignia shout.
+            const auto owner = mode.m_elementalVitals.find(srcGid);
+            const u32 summonerGid = owner != mode.m_elementalVitals.end() ? owner->second.ownerAid
+                : (srcGid == mode.m_ownedElementalGid ? g_session.m_aid : srcGid);
+            CGameActor* summoner = ResolveNotifyEffectActor(mode, summonerGid);
+            if (summoner && summoner->m_objectType != 10) {
+                StartSkillSourceAnimation(summoner, &summoner->m_pos, kDefaultSkillMotionTime,
+                    skillId, summoner, 1, levelOrAmount);
+            }
+        }
+        return;
+    }
 
     CGameActor* sourceActor = srcGid != 0 ? ResolveCombatActor(mode, srcGid, true) : nullptr;
     CGameActor* targetActor = ResolveCombatActor(mode, dstGid, true);
@@ -6795,10 +6853,10 @@ int ResolveSkillUnitEffectId(u16 unitId)
     case 227: return kRagEffectStealthField; // Hold the Line / Stealth Field
     case 230: return 912;
     case 231: return 916;
-    case 241: return 918;
-    case 242: return 939;
-    case 243: return 241;
-    case 244: return 242;
+    case 241: return 50190; // Fire Insignia.
+    case 242: return 50191; // Water Insignia.
+    case 243: return 50192; // Wind Insignia.
+    case 244: return 50193; // Earth Insignia.
     default: return -1; // Dummy and hidden units have no presentation.
     }
 }
@@ -6900,6 +6958,15 @@ void HandleSkillUnitSet(CGameMode& mode, const PacketView& packet)
                 unitAid, srcGid, cellX, cellY);
         }
         return;
+    }
+    if (unitId >= 241 && unitId <= 244) {
+        // Insignia updates retain the center's existing animation phase.
+        const vector3d worldPos = ResolveSkillCellWorldPosition(mode.m_world, cellX, cellY);
+        for (CGameObject* object : mode.m_world->m_gameObjectList) {
+            auto* effect = dynamic_cast<CRagEffect*>(object);
+            if (effect && effect->GetSkillUnitId() == unitAid
+                && effect->IsSkillUnitCenterFor(srcGid, effectId, worldPos)) return;
+        }
     }
     CRagEffect* areaEffect = nullptr;
     const int areaEffectId = unitId == 179 ? kRagEffectGospelArea
@@ -10262,6 +10329,7 @@ void RegisterDefaultGameModePacketHandlers(CGameModePacketRouter& router)
     RegisterHandlerIfValid(router, receiveProfile.equipStorageListBasic, HandleEquipStorageList);
     RegisterHandlerIfValid(router, receiveProfile.equipStorageListTimedOwned, HandleEquipStorageList);
     router.Register(0x00AA, HandleEquipItemAck);
+    router.Register(0x013C, HandleAmmoEquip);
     RegisterHandlerIfValid(router, receiveProfile.itemRemoveBasic, HandleItemRemove);
     router.Register(0x00AC, HandleUnequipItemAck);
     RegisterHandlerIfValid(router, receiveProfile.useItemAckBasic, HandleUseItemAck);

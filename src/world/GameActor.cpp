@@ -2562,7 +2562,8 @@ constexpr const char* kWeaponTokenSword = "\xB0\xCB";
 constexpr const char* kWeaponTokenAxe = "\xB5\xB5\xB3\xA2";
 constexpr const char* kWeaponTokenSpear = "\xC3\xA2";
 constexpr const char* kWeaponTokenClub = "\xC5\xAC\xB7\xB4";
-constexpr const char* kWeaponTokenRod = "\xB7\xCE\xB5\xE5";
+constexpr const char* kWeaponTokenRod = "\xB7\xD4\xB5\xE5";
+constexpr const char* kWeaponTokenTwoHandPrefix = "\xBE\xE7\xBC\xD5";
 constexpr const char* kWeaponTokenBow = "\xC8\xB0";
 constexpr const char* kWeaponTokenBook = "\xC3\xA5";
 constexpr const char* kWeaponTokenKnuckle = "\xB3\xCA\xC5\xAC";
@@ -2576,10 +2577,11 @@ constexpr const char* kWeaponTokenShotgun = "\xBC\xA6\xB0\xC7";
 constexpr const char* kWeaponTokenShuriken = "\xBC\xF6\xB8\xAE\xB0\xCB";
 constexpr const char* kWeaponTokenLightSuffix = "\xB0\xCB\xB1\xA4";
 
-constexpr const char* kShieldTokenGuard = "guard";
-constexpr const char* kShieldTokenBuckler = "buckler";
-constexpr const char* kShieldTokenShield = "shield";
-constexpr const char* kShieldTokenMirrorShield = "mirrorshield";
+constexpr const char* kShieldTokenGuard = "\xB0\xA1\xB5\xE5";
+constexpr const char* kShieldTokenBuckler = "\xB9\xF6\xC5\xAC\xB7\xAF";
+constexpr const char* kShieldTokenShield = "\xBD\xAF\xB5\xE5";
+constexpr const char* kShieldTokenMirrorShield = "\xB9\xCC\xB7\xAF\xBD\xAF\xB5\xE5";
+constexpr const char* kShieldTokenSuffix = "\xB9\xE6\xC6\xD0";
 
 const char* GetGenericWeaponToken(int weaponType)
 {
@@ -2631,6 +2633,12 @@ const char* GetGenericWeaponToken(int weaponType)
 std::string GetPcOverlayWeaponToken(int weaponType)
 {
     switch (weaponType) {
+    case 3:
+        return std::string(kWeaponTokenTwoHandPrefix) + kWeaponTokenSword;
+    case 5:
+        return std::string(kWeaponTokenTwoHandPrefix) + kWeaponTokenSpear;
+    case 7:
+        return std::string(kWeaponTokenTwoHandPrefix) + kWeaponTokenAxe;
     case 16:
         return std::string(kWeaponTokenKatar) + "_" + kWeaponTokenKatar;
     case 25:
@@ -2659,20 +2667,35 @@ int NormalizeShieldViewId(int shield)
         return 0;
     }
 
-    if (shield <= 4) {
+    if (shield <= 5) {
         return shield;
+    }
+
+    // The left-hand field can also contain an assassin's second weapon.
+    if (g_session.GetWeaponTypeByItemId(shield) > 0) {
+        return 0;
+    }
+
+    if (const ItemMetadata* metadata = g_ttemmgr.GetMetadata(static_cast<unsigned int>(shield))) {
+        if (metadata->classNum > 0) {
+            return metadata->classNum;
+        }
     }
 
     switch (shield) {
     case 2101:
     case 2102:
+    case 2112:
         return 1;
     case 2103:
     case 2104:
         return 2;
     case 2105:
     case 2106:
+    case 2113:
         return 3;
+    case 2109:
+        return 5;
     case 2107:
     case 2108:
     case 2110:
@@ -2687,6 +2710,7 @@ const char* GetShieldToken(int shieldViewId)
 {
     switch (shieldViewId) {
     case 1:
+    case 5: // Memory books share the guard overlay in classic sprite sets.
         return kShieldTokenGuard;
     case 2:
         return kShieldTokenBuckler;
@@ -2825,7 +2849,6 @@ bool SupportsPcWeaponOverlaySecondLayer(int weaponType)
 
 int ResolvePcWeaponOverlayType(const CGameActor& actor, int weapon, bool* outDualWeapon)
 {
-    const int primaryWeaponItemId = weapon & 0xFFFF;
     const int secondaryWeaponItemId = static_cast<int>((static_cast<unsigned int>(weapon) >> 16) & 0xFFFFu);
     const int secondaryWeaponType = g_session.ResolvePackedWeaponType(actor.m_job, secondaryWeaponItemId);
     const bool dualWeapon = IsDualWeaponPcJob(actor.m_job) && secondaryWeaponType > 0;
@@ -2858,7 +2881,6 @@ bool TryBuildWeaponOverlayPath(const CGameActor& actor,
     }
 
     const int primaryWeaponItemId = weapon & 0xFFFF;
-    const int secondaryWeaponItemId = static_cast<int>((static_cast<unsigned int>(weapon) >> 16) & 0xFFFFu);
     bool dualWeapon = false;
     const int weaponType = ResolvePcWeaponOverlayType(actor, weapon, &dualWeapon);
 
@@ -2912,13 +2934,25 @@ bool TryBuildWeaponOverlayPath(const CGameActor& actor,
     }
 
     std::vector<std::string> tokenCandidates;
-    if (const std::string overlayToken = GetPcOverlayWeaponToken(weaponType); !overlayToken.empty()) {
-        tokenCandidates.push_back(overlayToken);
-    }
-    if (const std::string weaponTokenFromLua = g_session.GetPlayerWeaponToken(weaponType); !weaponTokenFromLua.empty()) {
-        if (std::find(tokenCandidates.begin(), tokenCandidates.end(), weaponTokenFromLua) == tokenCandidates.end()) {
-            tokenCandidates.push_back(weaponTokenFromLua);
+    auto appendToken = [&](const std::string& token) {
+        if (!token.empty() && std::find(tokenCandidates.begin(), tokenCandidates.end(), token) == tokenCandidates.end()) {
+            tokenCandidates.push_back(token);
         }
+    };
+    if (!dualWeapon) {
+        // Preserve named appearances before falling back to the weapon family.
+        appendToken(g_session.GetPlayerWeaponToken(primaryWeaponItemId));
+        if (primaryWeaponItemId > 30) {
+            if (const ItemMetadata* metadata = g_ttemmgr.GetMetadata(static_cast<unsigned int>(primaryWeaponItemId))) {
+                appendToken(g_session.GetPlayerWeaponToken(metadata->classNum));
+            }
+        }
+    }
+    appendToken(g_session.GetPlayerWeaponToken(weaponType));
+    appendToken(GetPcOverlayWeaponToken(weaponType));
+    // Some classes only supply the shared one-handed sprite for this family.
+    if (const char* genericToken = GetGenericWeaponToken(weaponType)) {
+        appendToken(genericToken);
     }
     if (tokenCandidates.empty()) {
         return false;
@@ -2986,18 +3020,16 @@ bool BuildWeaponOverlayPath(const CGameActor& actor,
     return false;
 }
 
-bool BuildShieldOverlayPath(const std::string& bodyActName,
+bool BuildShieldOverlayPath(const CGameActor& actor,
+    const std::string& bodyActName,
     int shield,
     const char* extension,
     std::string* outPath)
 {
-    if (!outPath || !extension) {
+    if (!outPath || !extension || shield <= 0) {
         return false;
     }
-
-    const int shieldViewId = NormalizeShieldViewId(shield);
-    const char* shieldToken = GetShieldToken(shieldViewId);
-    if (!shieldToken) {
+    if (g_session.GetWeaponTypeByItemId(shield) > 0) {
         return false;
     }
 
@@ -3008,22 +3040,61 @@ bool BuildShieldOverlayPath(const std::string& bodyActName,
         return false;
     }
 
-    char buffer[512] = {};
-    std::sprintf(buffer,
-        "%s%s\\%s_%s_%s.%s",
-        kShieldSpriteRoot,
-        jobStem.c_str(),
-        jobStem.c_str(),
-        sexToken.c_str(),
-        shieldToken,
-        extension);
-    std::string candidate(buffer);
-    if (!g_resMgr.IsExist(candidate.c_str())) {
-        return false;
+    std::vector<std::string> jobTokens{ jobStem };
+    auto appendJobTokens = [&](int job) {
+        for (const std::string& token : g_session.GetPlayerWeaponJobTokens(job)) {
+            if (std::find(jobTokens.begin(), jobTokens.end(), token) == jobTokens.end()) {
+                jobTokens.push_back(token);
+            }
+        }
+    };
+    appendJobTokens(ResolveDisplayJob(actor));
+    // Mounted jobs share the rider's shield sprites.
+    switch (ResolveDisplayJob(actor)) {
+    case 13: case 4014: case 4036:
+        appendJobTokens(7);
+        break;
+    case 21: case 4022: case 4044:
+        appendJobTokens(14);
+        break;
+    default:
+        break;
     }
 
-    *outPath = candidate;
-    return true;
+    std::vector<std::string> shieldTokens;
+    auto appendNumericTokens = [&](int value) {
+        if (value > 5) {
+            shieldTokens.push_back(std::to_string(value) + "_" + kShieldTokenSuffix);
+            shieldTokens.push_back(std::to_string(value));
+        }
+    };
+    appendNumericTokens(shield);
+    const int shieldViewId = NormalizeShieldViewId(shield);
+    if (shieldViewId != shield) {
+        appendNumericTokens(shieldViewId);
+    }
+    if (const char* token = GetShieldToken(shieldViewId)) {
+        shieldTokens.emplace_back(token);
+    }
+
+    // Both locations are used by GRFs. Keep the ACT/SPR pair and the exact
+    // shield appearance together, including base-class and costume fallbacks.
+    const size_t bodyMarker = bodyActName.find(kHumanSpriteBodyDirMarker);
+    const std::string humanSpriteRoot = bodyActName.substr(0, bodyMarker) + "\\";
+    const std::string roots[] = { kShieldSpriteRoot, humanSpriteRoot };
+    for (const std::string& token : shieldTokens) {
+        for (const std::string& jobToken : jobTokens) {
+            for (const std::string& root : roots) {
+                const std::string stem = root + jobToken + "\\" + jobToken + "_" + sexToken + "_" + token;
+                if (g_resMgr.IsExist((stem + ".act").c_str())
+                    && g_resMgr.IsExist((stem + ".spr").c_str())) {
+                    *outPath = stem + "." + extension;
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
 }
 
 CActRes* ResolvePcTransientActRes(const CGameActor& actor, int action)
@@ -3117,6 +3188,105 @@ int ResolveOverlayMotionIndex(CActRes* actRes, int curAction, int curMotion, con
     }
 
     return (std::max)(0, (std::min)(motionIndex, overlayMotionCount - 1));
+}
+
+bool HasVisibleWeaponMotion(const CMotion* motion, CSprRes* sprite)
+{
+    if (!motion || !sprite) {
+        return false;
+    }
+    for (const CSprClip& clip : motion->sprClips) {
+        const SprImg* image = sprite->GetSprite(clip.clipType, clip.sprIndex);
+        if (image && image->width > 0 && image->height > 0
+            && clip.a > 0 && clip.zoomX != 0.0f && clip.zoomY != 0.0f) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool TryResolvePcWeaponReadyPose(const CGameActor& actor,
+    const std::string& bodyActName, int readyAction, int* outAction, int* outMotion)
+{
+    if ((readyAction & ~7) != 32) {
+        return false;
+    }
+
+    const int weapon = ResolvePcAttackWeaponValue(actor);
+    if (weapon == 0) {
+        return false;
+    }
+
+    // The asset choice is stable for a body, equipment and facing. Cache it
+    // before the billboard cache check so an idle actor does not repeat Lua
+    // and archive lookups every render frame.
+    using ReadyPoseKey = std::tuple<std::string, int, int, int, int>;
+    static std::map<ReadyPoseKey, std::pair<int, int>> readyPoses;
+    const ReadyPoseKey key{ bodyActName, actor.m_job, actor.m_sex, weapon, readyAction };
+    const auto cached = readyPoses.find(key);
+    if (cached != readyPoses.end()) {
+        if (cached->second.first < 0) {
+            return false;
+        }
+        *outAction = cached->second.first;
+        *outMotion = cached->second.second;
+        return true;
+    }
+    auto rememberPose = [&](int action, int motion) {
+        readyPoses.emplace(key, std::make_pair(action, motion));
+        if (action < 0) {
+            return false;
+        }
+        *outAction = action;
+        *outMotion = motion;
+        return true;
+    };
+
+    CActRes* weaponActs[2] = {};
+    CSprRes* weaponSprites[2] = {};
+    for (int layer = 0; layer < 2; ++layer) {
+        std::string actPath;
+        std::string sprPath;
+        if (!BuildWeaponOverlayPath(actor, bodyActName, weapon, layer != 0, "act", &actPath)
+            || !BuildWeaponOverlayPath(actor, bodyActName, weapon, layer != 0, "spr", &sprPath)) {
+            continue;
+        }
+        weaponActs[layer] = g_resMgr.GetAs<CActRes>(actPath.c_str());
+        weaponSprites[layer] = g_resMgr.GetAs<CSprRes>(sprPath.c_str());
+        if (!weaponActs[layer] || !weaponSprites[layer]) {
+            continue;
+        }
+        // An empty facing can mean the weapon is behind the body. Only use
+        // an attack pose if the entire ready animation lacks weapon art;
+        // otherwise a hidden sword can pin its owner in the middle of a swing.
+        for (int direction = 0; direction < 8; ++direction) {
+            const int action = 32 + direction;
+            for (int motion = 0; motion < weaponActs[layer]->GetMotionCount(action); ++motion) {
+                if (HasVisibleWeaponMotion(weaponActs[layer]->GetMotion(action, motion), weaponSprites[layer])) {
+                    return rememberPose(-1, 0); // Keep the authored ready animation.
+                }
+            }
+        }
+    }
+
+    // Bows (including bard/clown bows) often have empty ready ACTs. Hold the
+    // first visible attack pose, with its matching body/hands and facing, for
+    // rendering only. The actor remains in its looping ready state.
+    const int attackAction = ResolvePcAttackAction(actor) + (readyAction & 7);
+    CActRes* bodyAct = g_resMgr.GetAs<CActRes>(bodyActName.c_str());
+    const int motionCount = bodyAct ? bodyAct->GetMotionCount(attackAction) : 0;
+    for (int motion = 0; motion < motionCount; ++motion) {
+        for (int layer = 0; layer < 2; ++layer) {
+            if (!weaponActs[layer] || !weaponSprites[layer]) {
+                continue;
+            }
+            const int weaponMotion = ResolveOverlayMotionIndex(weaponActs[layer], attackAction, motion, bodyActName);
+            if (HasVisibleWeaponMotion(weaponActs[layer]->GetMotion(attackAction, weaponMotion), weaponSprites[layer])) {
+                return rememberPose(attackAction, motion);
+            }
+        }
+    }
+    return rememberPose(-1, 0);
 }
 
 bool DrawPlayerOverlayMotion(BillboardComposeSurface& bitmap,
@@ -3425,14 +3595,8 @@ bool DrawPcBillboard(BillboardComposeSurface& bitmap,
     BuildWeaponOverlayPath(actor, bodyActName, weaponValue, false, "spr", &weaponSprNameResolved);
     BuildWeaponOverlayPath(actor, bodyActName, weaponValue, true, "act", &weaponLayer6ActNameResolved);
     BuildWeaponOverlayPath(actor, bodyActName, weaponValue, true, "spr", &weaponLayer6SprNameResolved);
-    BuildShieldOverlayPath(bodyActName, actor.m_shield, "act", &shieldActNameResolved);
-    BuildShieldOverlayPath(bodyActName, actor.m_shield, "spr", &shieldSprNameResolved);
-    if (actor.m_bodyStyle > 0 && (shieldActNameResolved.empty() || shieldSprNameResolved.empty())) {
-        char originalBodyAct[260] = {};
-        const std::string originalBodyActName = g_session.GetJobActName(displayJob, sex, originalBodyAct);
-        BuildShieldOverlayPath(originalBodyActName, actor.m_shield, "act", &shieldActNameResolved);
-        BuildShieldOverlayPath(originalBodyActName, actor.m_shield, "spr", &shieldSprNameResolved);
-    }
+    BuildShieldOverlayPath(actor, bodyActName, actor.m_shield, "act", &shieldActNameResolved);
+    BuildShieldOverlayPath(actor, bodyActName, actor.m_shield, "spr", &shieldSprNameResolved);
 
     const bool isLocalPlayer = actor.m_gid != 0
         && (actor.m_gid == g_session.m_gid || actor.m_gid == g_session.m_aid);
@@ -4851,7 +5015,8 @@ void CGameActor::ResetSkillPresentationForCast(int skillId)
     if (m_lastPresentedSkillId == skillId) m_lastPresentedSkillId = 0;
 }
 
-bool CGameActor::BeginSkillPresentation(int skillId, const std::string& name, u32 now, bool oncePerCast)
+bool CGameActor::BeginSkillPresentation(int skillId, const std::string& name, u32 now, bool oncePerCast,
+    const std::string& shout)
 {
     // Area skills send one damage packet per victim. Keep the caster's action and shout continuous.
     if (m_lastPresentedSkillId == skillId && now - m_lastSkillPresentationTick < 120) {
@@ -4869,11 +5034,13 @@ bool CGameActor::BeginSkillPresentation(int skillId, const std::string& name, u3
     // Rend is an automatic attack: keep its presentation without creating or
     // refreshing a skill-name shout over the actor.
     if (skillId != kSkillIdRend && !name.empty()) {
-        m_skillNameText = name;
-        while (!m_skillNameText.empty() && m_skillNameText.back() == '!') {
-            m_skillNameText.pop_back();
+        m_skillNameText = shout.empty() ? name : shout;
+        if (shout.empty()) {
+            while (!m_skillNameText.empty() && m_skillNameText.back() == '!') {
+                m_skillNameText.pop_back();
+            }
+            m_skillNameText += "!!";
         }
-        m_skillNameText += "!!";
         m_skillNameUntilTick = now + 1500;
     }
     return true;
@@ -6702,6 +6869,7 @@ bool CPc::EnsureBillboardTexture(float cameraLongitude)
     }
     int bodyAction = baseBodyAction + ResolvePcBodyActionFromViewStable(cameraLongitude, actorRotationDegrees, previousDir);
     int headMotion = 0;
+    bool useWeaponReadyPose = false;
     CActRes* samplingActRes = nullptr;
     const bool isLocalPlayer = m_gid != 0 && (m_gid == g_session.m_gid || m_gid == g_session.m_aid);
     if (usePlayerStyleBillboard) {
@@ -6743,6 +6911,8 @@ bool CPc::EnsureBillboardTexture(float cameraLongitude)
                 }
             }
         }
+        useWeaponReadyPose = TryResolvePcWeaponReadyPose(*this, bodyActName,
+            bodyAction, &bodyAction, &headMotion);
     } else {
         CActRes* actRes = nullptr;
         CSprRes* sprRes = nullptr;
@@ -6771,7 +6941,8 @@ bool CPc::EnsureBillboardTexture(float cameraLongitude)
     animation.enabled = GetCachedGraphicsSettings().spriteInterpolation;
     animation.sharpPixels = GetCachedGraphicsSettings().sharpSprites;
     animation.sharpness = animation.sharpPixels ? GetCachedGraphicsSettings().spriteSharpness : 4;
-    animation.body = ResolveActorRenderSample(*this, samplingActRes, bodyAction, headMotion);
+    animation.body = useWeaponReadyPose ? ActMotionSample::Pose(headMotion)
+        : ResolveActorRenderSample(*this, samplingActRes, bodyAction, headMotion);
     if (usePlayerStyleBillboard) {
         animation.accessories = ResolvePcAccessoryMotionSamples(*this, bodyAction,
             animation.body, timeGetTime() - m_accessoryAnimationStartTick);

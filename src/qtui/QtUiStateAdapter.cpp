@@ -2425,6 +2425,7 @@ void PopulateEquipState(QtUiState* state)
             entry.insert(QStringLiteral("occupied"), slot.occupied);
             entry.insert(QStringLiteral("hovered"), slot.hovered);
             entry.insert(QStringLiteral("leftColumn"), slot.leftColumn);
+            entry.insert(QStringLiteral("count"), slot.count);
             entry.insert(QStringLiteral("itemId"), static_cast<uint>(slot.itemId));
             entry.insert(QStringLiteral("label"), ToQString(slot.label));
             equipSlots.push_back(entry);

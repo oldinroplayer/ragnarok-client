@@ -39,7 +39,7 @@ constexpr const char* kWeaponTokenSword = "\xB0\xCB";
 constexpr const char* kWeaponTokenAxe = "\xB5\xB5\xB3\xA2";
 constexpr const char* kWeaponTokenSpear = "\xC3\xA2";
 constexpr const char* kWeaponTokenClub = "\xC5\xAC\xB7\xB4";
-constexpr const char* kWeaponTokenRod = "\xB7\xCE\xB5\xE5";
+constexpr const char* kWeaponTokenRod = "\xB7\xD4\xB5\xE5";
 constexpr const char* kWeaponTokenBow = "\xC8\xB0";
 constexpr const char* kWeaponTokenBook = "\xC3\xA5";
 constexpr const char* kWeaponTokenKnuckle = "\xB3\xCA\xC5\xAC";
@@ -312,12 +312,18 @@ constexpr JobTokenEntry kJobTokens[] = {
     { 10, "\xC1\xA6\xC3\xB6\xB0\xF8" },
     { 11, "\xC7\xE5\xC5\xCD" },
     { 12, "\xBE\xEE\xBC\xBC\xBD\xC5" },
+    { 13, "\xC6\xE4\xC4\xDA\xC6\xE4\xC4\xDA_\xB1\xE2\xBB\xE7" },
     { 14, "\xC5\xA9\xB7\xE7\xBC\xBC\xC0\xCC\xB4\xF5" },
     { 15, "\xB8\xF9\xC5\xA9" },
     { 16, "\xBC\xBC\xC0\xCC\xC1\xF6" },
     { 17, "\xB7\xCE\xB1\xD7" },
     { 18, "\xBF\xAC\xB1\xDD\xBC\xFA\xBB\xE7" },
     { 19, "\xB9\xD9\xB5\xE5" },
+    { 20, "\xB9\xAB\xC8\xF1" },
+    { 21, "\xBD\xC5\xC6\xE4\xC4\xDA\xC5\xA9\xB7\xE7\xBC\xBC\xC0\xCC\xB4\xF5" },
+    { 23, "\xBD\xB4\xC6\xDB\xB3\xEB\xBA\xF1\xBD\xBA" },
+    { 24, "\xB0\xC7\xB3\xCA" },
+    { 25, "\xB4\xD1\xC0\xDA" },
 };
 
 #include "JobNameTable.generated.inc"
@@ -541,6 +547,7 @@ bool TryGetLuaJobDisplayName(int job, int sex, std::string* outValue)
 
 std::string ResolvePlayerResourceJobToken(int job);
 std::string ResolvePlayerImfJobToken(int job);
+bool TryGetGeneratedBaseJobToken(int job, std::string* outToken);
 bool ResourceExistsLocalFirst(const char* resourcePath);
 
 const char* ResolveClassicTransExplicitBodyToken(int job)
@@ -746,6 +753,12 @@ std::vector<std::string> BuildPlayerBodyJobTokenCandidates(int job)
         AppendUniqueString(&candidates, explicitToken);
     }
     AppendUniqueString(&candidates, ResolvePlayerResourceJobToken(job));
+    // Baby jobs reuse the adult body and equipment assets in classic GRFs.
+    // Also allow a base body when a transcendent-specific pair is absent.
+    std::string baseToken;
+    if (TryGetGeneratedBaseJobToken(job, &baseToken)) {
+        AppendUniqueString(&candidates, baseToken);
+    }
     return candidates;
 }
 
@@ -1111,31 +1124,46 @@ int MakeWeaponTypeFromResolvedTypes(int primaryType, int secondaryType)
     return 0;
 }
 
-int ResolveWeaponTypeOrViewType(const CSession& session, int value)
+int ResolveWeaponViewType(int value)
 {
     if (value <= 0) {
         return 0;
     }
 
-    if (value <= 31) {
+    if (value <= 30) {
         return value;
     }
 
-    const int itemId = value & 0xFFFF;
-    const int legacyType = session.GetWeaponTypeByItemId(itemId);
-    if (legacyType > 0) {
-        return legacyType;
+    // Named weapon appearances (crossbows, wands, etc.) have their own view
+    // IDs. Animation selection still uses the corresponding weapon family.
+    int weaponType = 0;
+    if (g_buabridge.LoadRagnarokScriptOnce("lua files\\datainfo\\weapontable.lub")
+        && g_buabridge.GetGlobalTableIntegerByIntegerKey("Expansion_Weapon_IDs", value, &weaponType)
+        && weaponType > 0 && weaponType < 24) {
+        return weaponType;
+    }
+    return 0;
+}
+
+int ResolveWeaponTypeOrViewType(const CSession& session, int value)
+{
+    if (value <= 0) {
+        return 0;
+    }
+    if (const int weaponType = ResolveWeaponViewType(value); weaponType > 0) {
+        return weaponType;
     }
 
-    // Custom/forged spears can fall outside the legacy item-ID ranges. Only
+    const int itemId = value & 0xFFFF;
+    // Custom weapons can fall outside the legacy item-ID ranges. Only
     // interpret ClassNum here, where the value is a server weapon appearance;
     // armor and shields use the same field for unrelated view IDs.
     if (const ItemMetadata* metadata = g_ttemmgr.GetMetadata(static_cast<unsigned int>(itemId))) {
-        if (metadata->classNum == 4 || metadata->classNum == 5) {
-            return metadata->classNum;
+        if (const int weaponType = ResolveWeaponViewType(metadata->classNum); weaponType > 0) {
+            return weaponType;
         }
     }
-    return legacyType;
+    return session.GetWeaponTypeByItemId(itemId);
 }
 
 int NormalizePlayerBodyJob(int job)
@@ -1650,7 +1678,8 @@ void CSession::ClearInventoryItems()
 void CSession::ClearEquipmentInventoryItems()
 {
     for (auto it = m_inventoryItems.begin(); it != m_inventoryItems.end(); ) {
-        if (it->m_location != 0) {
+        // Ammunition belongs to the stackable list even though it can be equipped.
+        if (it->m_location != 0 && !it->IsAmmunition()) {
             it = m_inventoryItems.erase(it);
         } else {
             ++it;
@@ -3031,13 +3060,6 @@ int CSession::ResolvePackedWeaponType(int job, int weaponValue) const
         return primaryType;
     }
 
-    if (primaryValue > 31 || secondaryValue > 31) {
-        const int combinedType = MakeWeaponTypeByItemId(primaryValue, secondaryValue);
-        if (combinedType > 0) {
-            return combinedType;
-        }
-    }
-
     return MakeWeaponTypeFromResolvedTypes(primaryType, secondaryType);
 }
 
@@ -3081,6 +3103,13 @@ std::string CSession::GetPlayerWeaponToken(int weaponType) const
         return std::string();
     }
 
+    // WeaponNameTable values normally include the filename separator. Every
+    // caller adds that separator when composing a body or overlay filename.
+    const size_t tokenStart = token.find_first_not_of('_');
+    if (tokenStart == std::string::npos) {
+        return std::string();
+    }
+    token.erase(0, tokenStart);
     return token;
 }
 
@@ -3116,10 +3145,15 @@ unsigned int CSession::GetEquippedRightHandWeaponItemId() const
 std::vector<std::string> CSession::GetPlayerWeaponJobTokens(int job) const
 {
     std::vector<std::string> tokens = BuildPlayerBodyJobTokenCandidates(job);
+    std::string identityToken;
+    if (TryGetLuaPlayerIdentityToken(job, &identityToken)) {
+        AppendUniqueString(&tokens, identityToken);
+    }
     std::string baseToken;
     if (TryGetGeneratedBaseJobToken(job, &baseToken)) {
         AppendUniqueString(&tokens, baseToken);
     }
+
     return tokens;
 }
 

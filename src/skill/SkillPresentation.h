@@ -134,6 +134,7 @@ struct SkillEffectPresentation {
 
 struct SkillPresentation {
     std::string name;
+    std::string shout; // Exact overhead text; empty uses the name with the standard exclamations.
     bool passive = false;
     // silence_hit_sound = false disables hit audio; omitted or true enables it.
     bool hitSoundEnabled = true;

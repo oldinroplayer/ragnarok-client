@@ -6,9 +6,16 @@ damage-number schedule, independently of effect visibility. Instrument and
 neutral monster variations are selected anew for each hit.
 
 Physical hits play their weapon sound and add an elemental layer only for a
-non-neutral property. Magic plays only its element. Neutral non-player physical
+non-neutral property. Magic plays its element; magic skills that inherit a bow's
+arrow property also play the bow impact. Neutral non-player physical
 hits use one of `_enemy_hit1.wav` through `_enemy_hit3.wav`; ranged hits add
-`attack_bow.wav`. The target's class or armor does not affect this selection.
+`attack_bow2.wav`. The target's class or armor does not affect this selection.
+
+Bow weapon impacts use `data\wav\attack_bow2.wav` on each successful hit,
+including every reported hit of a multi-hit skill. The skill hit scheduler
+plays it at each hit's delay, independently of the caster's animation.
+Arrow Rain and Spiritual Strafe retain that bow impact even though the server
+classifies their damage as magic. Their elemental audio still plays alongside it.
 
 A targeted magic skill with one impact at every level keeps its dedicated sound in
 `skill_presentation.lua` (`sounds[skillId]`, trigger `damage`, or `hit_wav`).
@@ -115,6 +122,7 @@ each skill's own audio continues to play alongside it:
 | Each specified magic element | Element only for a skill with multiple hits |
 | Storm Gust, Meteor Storm, Earth Strain | Water, fire, or earth on each damage tick, including packets with one hit |
 | Level-one versus higher-level bolt | Same elemental sound, once per actual hit |
+| Arrow Rain or Spiritual Strafe with a bow | `attack_bow2.wav` + resolved element on each hit/tick, despite magic damage classification |
 | Soul Burn | Dedicated sound, without neutral or weapon hit audio |
 | Bow/instrument with fire, water, and neutral arrows | Weapon + matching non-neutral arrow element; neutral arrow has weapon only |
 | Neutral monster melee | One randomized enemy hit WAV |

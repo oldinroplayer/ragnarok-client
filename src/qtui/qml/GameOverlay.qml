@@ -2814,6 +2814,19 @@ Item {
                             source: modelData.occupied && (modelData.itemId || 0) > 0 ? root.itemIconSource(modelData.itemId || 0) : ""
                             visible: source !== "" && status === Image.Ready
                         }
+
+                        UiText {
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            anchors.rightMargin: 1
+                            text: modelData.count > 1 ? modelData.count : ""
+                            color: "#222e50"
+                            font.pixelSize: 10
+                            font.bold: true
+                            style: Text.Outline
+                            styleColor: "#ffffff"
+                            visible: modelData.occupied && modelData.count > 1
+                        }
                     }
 
                     UiText {

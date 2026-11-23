@@ -94,7 +94,7 @@ inline const char* CombatWeaponWave(int weaponType, std::uint32_t randomValue)
     case 9: return "data\\wav\\attack_mace.wav";
     case 10:
     case 23: return "data\\wav\\_attack_sword.wav";
-    case 11: return "data\\wav\\attack_bow.wav";
+    case 11: return "data\\wav\\attack_bow2.wav";
     case 13: {
         static constexpr const char* waves[] = {
             "data\\wav\\effect\\sign_center.wav",
@@ -145,27 +145,6 @@ inline const char* CombatNeutralWeaponWave(const CombatHitAudio& hit, std::uint3
     }
 }
 
-inline std::array<const char*, 3> CombatHitWaves(const CombatHitAudio& hit,
-    std::uint32_t randomValue, bool spellFistAttack = false)
-{
-    if (hit.waveOverride) return { hit.waveOverride, nullptr, nullptr };
-    if (hit.kind == CombatDamageKind::Magic) return { CombatElementWave(hit.element, spellFistAttack), nullptr };
-    if (hit.kind != CombatDamageKind::Physical) return { nullptr, nullptr };
-    if (!hit.player && hit.element == 0) {
-        static constexpr const char* waves[] = {
-            "data\\wav\\_enemy_hit1.wav",
-            "data\\wav\\_enemy_hit2.wav",
-            "data\\wav\\_enemy_hit3.wav",
-        };
-        return { waves[randomValue % 3], hit.longRange ? "data\\wav\\attack_bow.wav" : nullptr };
-    }
-    const char* weaponWave = CombatWeaponWave(hit.weaponType, randomValue);
-    const char* neutralWave = CombatNeutralWeaponWave(hit, randomValue);
-    // The book already uses the requested WAV. Play it once per hit.
-    if (weaponWave && neutralWave && std::strcmp(weaponWave, neutralWave) == 0) neutralWave = nullptr;
-    return { weaponWave, hit.element > 0 ? CombatElementWave(hit.element, true) : nullptr, neutralWave };
-}
-
 struct SkillDamageAudio {
     int skillId;
     CombatDamageKind kind;
@@ -188,6 +167,38 @@ inline const SkillDamageAudio* FindSkillDamageAudio(int skillId)
     }
     return first < sizeof(skills) / sizeof(skills[0]) && skills[first].skillId == skillId
         ? &skills[first] : nullptr;
+}
+
+inline std::array<const char*, 3> CombatHitWaves(const CombatHitAudio& hit,
+    std::uint32_t randomValue, std::uint16_t skillId = 0)
+{
+    if (hit.waveOverride) return { hit.waveOverride, nullptr, nullptr };
+    const bool spellFistAttack = skillId == kSpellFistAttackSkillId;
+    if (hit.kind == CombatDamageKind::Magic) {
+        const SkillDamageAudio* skill = FindSkillDamageAudio(skillId);
+        // Arrow Rain and Spiritual Strafe deal magic damage but still strike
+        // with the bow. Fixed-element spells cast while holding a bow do not.
+        const bool bowSkill = hit.player && hit.weaponType == 11 && skill
+            && skill->element == -1 && !spellFistAttack;
+        if (bowSkill) {
+            return { CombatWeaponWave(11, randomValue), "data\\wav\\_hit_arrow.wav", nullptr };
+        }
+        return { CombatElementWave(hit.element, spellFistAttack), nullptr, nullptr };
+    }
+    if (hit.kind != CombatDamageKind::Physical) return { nullptr, nullptr };
+    if (!hit.player && hit.element == 0) {
+        static constexpr const char* waves[] = {
+            "data\\wav\\_enemy_hit1.wav",
+            "data\\wav\\_enemy_hit2.wav",
+            "data\\wav\\_enemy_hit3.wav",
+        };
+        return { waves[randomValue % 3], hit.longRange ? "data\\wav\\attack_bow2.wav" : nullptr };
+    }
+    const char* weaponWave = CombatWeaponWave(hit.weaponType, randomValue);
+    const char* neutralWave = CombatNeutralWeaponWave(hit, randomValue);
+    // The book already uses the requested WAV. Play it once per hit.
+    if (weaponWave && neutralWave && std::strcmp(weaponWave, neutralWave) == 0) neutralWave = nullptr;
+    return { weaponWave, hit.element > 0 ? CombatElementWave(hit.element, true) : nullptr, neutralWave };
 }
 
 inline bool UsesDedicatedMagicHitAudio(int skillId, const CombatHitAudio& hit, std::size_t hitCount)

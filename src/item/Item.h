@@ -7,6 +7,8 @@
 #include <unordered_set>
 
 struct ITEM_INFO {
+    static constexpr int kAmmoWearLocation = 0x8000;
+
     int m_itemType = 0;
     int m_location = 0;
     unsigned int m_itemIndex = 0;
@@ -21,6 +23,11 @@ struct ITEM_INFO {
     int m_refiningLevel = 0;
     unsigned short m_isYours = 0;
     int m_deleteTime = 0;
+
+    bool IsAmmunition() const
+    {
+        return m_itemType == 10 || m_itemType == 16 || m_itemType == 17;
+    }
 
     void SetItemId(unsigned int itemId);
     unsigned int GetItemId() const;

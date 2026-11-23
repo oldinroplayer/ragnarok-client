@@ -262,7 +262,8 @@ public:
     bool HasActiveChatBubble(u32 now) const;
     const std::string& GetChatBubbleText() const { return m_chatBubbleText; }
     void ResetSkillPresentationForCast(int skillId);
-    bool BeginSkillPresentation(int skillId, const std::string& name, u32 now, bool oncePerCast = false);
+    bool BeginSkillPresentation(int skillId, const std::string& name, u32 now, bool oncePerCast = false,
+        const std::string& shout = std::string());
     void NoteElementalSummonRequest(int level);
     int ConsumeElementalSummonRequestLevel();
     bool HasActiveSkillName(u32 now) const;

@@ -994,6 +994,38 @@ On use, `skills[92].source` plays shared effect `2256`,
 `wooden_fairy\wooden_cast_bottom\wooden_cast_bottom.str`, once on the caster as a
 bottom effect.
 
+Fire, Water, Wind, and Earth Insignia (`2465`–`2468`) share
+`ardor\ardor_bottom\ardor_bottom.str` as a looping bottom effect at the targeted
+ground cell. Fire preserves the authored colors; Water uses blue (`0x4080FF`),
+Wind uses cerulean (`0x007BA7`), and Earth uses brown (`0xB47844`). Tinted variants
+desaturate the artwork before applying their color. The `insignia_presentation`
+helper defines effects `50190`–`50193` in the skills' `ground` arrays, with
+`ground_server_notified = true` so cast and damage notifications do not launch
+extra loops. Visible center units `241`–`244` own playback and removal; the
+server sends surrounding cells as invisible dummy units. Updates preserve the
+animation phase, overlapping insignias have independent lifetimes, and unit
+removal or map unload stops the effect.
+
+Each insignia plays its WAV once at cast completion through `sounds` entries
+with `trigger = "ground_cast"`: Fire uses
+`data\wav\effect\ef_fireball.wav`, Earth uses `data\wav\_stone_explosion.wav`, Water uses
+`data\wav\effect\bo_acidified_zone_water.wav`, and Wind uses
+`data\wav\effect\s일렉트릭워크.wav` (stored as escaped CP949 bytes in Lua).
+Visual loops, unit updates, and damage ticks do not repeat these cast sounds.
+
+Elemental Action II (`829`, `SK_SA_ELEMENTALACTION2`) displays
+`Elemental Action II!` above the summoner on successful completion. The server
+sends that acknowledgement from the elemental; the client resolves its summoner
+from elemental ownership data, including nearby party members' elementals.
+The command acknowledgement plays the summoner's configured `skill_motion_type`
+(`7`, generic skill) for the standard 450 ms while displaying the command text.
+The elemental keeps its own motion and insignia label. The elemental's own
+ground-skill notification displays `Fire Insignia`, `Water Insignia`,
+`Wind Insignia`, or `Earth Insignia` above the elemental. Failed commands do not
+display a success label. Each label uses the existing 1.5-second lifetime and
+head anchor. The optional per-skill `shout` field sets exact overhead text,
+including punctuation; omitting it preserves the usual name followed by `!!`.
+
 ### Coverage and play checks
 
 Passive HP/SP recovery boosts (`SK_SM_RECOVERY`, skill `4`, and
@@ -1332,8 +1364,8 @@ and potentially unused paths. The original catalog repair left 174 of those IDs
 without a registered presentation; the Arcane Strike correction resolves three
 of them. Many need procedural rendering code, which is not
 supplied by the GRFs. Ground examples still needing that work include Cloud Kill
-(`1080`), Stealth Field (`784`), Wall of Thorns (`912`), Demonic Fire (`916`), and
-Fire Insignia (`918`). Missing IDs are logged once per client run as
+(`1080`), Stealth Field (`784`), Wall of Thorns (`912`), and Demonic Fire (`916`).
+Missing IDs are logged once per client run as
 `[RagEffect] no presentation for effect=...`.
 Unknown visible ground-unit types are also logged once as
 `[SkillUnit] no presentation for unit=...`. Specialized service workflows remain
@@ -1409,6 +1441,7 @@ in a running updated client. Compare these cases against the official client:
 | Repair Weapon / Sense | Repair an offered item; display the returned monster information |
 | Sanctuary / Magnus / Epiclesis / Psychic Wave | Ground effect persists and disappears with the server unit |
 | Quagmire (92), varied levels, overlapping/same-position casts, unit updates, early removal, effects visibility, sound mute/volume, distance, rain, and map changes | `wooden_cast_bottom.str` plays once on the caster as a bottom effect; one `terremotus_earth_care_bottom.str` layer, one `violentquake_bottom.str` layer, and one `wizard_quagmire.wav` loop belong to each cast's center; surrounding cells launch no copies and updates preserve playback; audio follows sound volume and listener distance, continues with effects hidden, and coexists with rain; removing the center unit or leaving the map stops that cast's audio and both visual layers |
+| Fire/Water/Wind/Earth Insignia (2465–2468), empty ground, overlapping casts, center updates/removal, effects visibility, and map changes | One `ardor_bottom.str` loop stays beneath actors at each target cell, with authored/blue/cerulean/brown colors respectively; surrounding dummy cells and cast/damage notifications launch no copies; updates preserve animation phase and removing a center or unloading the map stops its loop |
 | Gospel (369 / custom 951), activation beside walls/props and map edges, walking, camera rotation/zoom, slopes, repeated activation, and expiry | Both skill IDs use motion 1 to hold the caster's invocation pose; one complete area of upright glowing crosses follows the caster at the caster's floor height, including blocked cells omitted by the server (custom 951: 5x5; native 369: 33-cell cross); crosses stay visible over walls/props and sort in front of or behind actors by depth; unit updates do not duplicate or restart the aura, and removal of its last server unit removes the entire visual |
 | Hold the Line (950), activation, walking, walls/map edges, repeated activation, toggle-off, expiry, and actor removal | The existing cast effects still play; dense fog consistently covers every cell of the full 5x5 square around the caster, including cells omitted by server path checks; overlapping fog textures drift gently at steady opacity; moving unit updates do not duplicate or restart the fog, and removal of its last server unit or the caster removes the visual |
 | Bolts / small Heal / buff while another actor casts | Show hit/heal/buff effects without disturbing that cast |
