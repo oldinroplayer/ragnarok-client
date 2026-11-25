@@ -5,26 +5,28 @@ select their sounds when each queued hit lands. Skill audio uses the existing
 damage-number schedule, independently of effect visibility. Instrument and
 neutral monster variations are selected anew for each hit.
 
-Physical hits play their weapon sound and add an elemental layer only for a
-non-neutral property. Magic plays its element; magic skills that inherit a bow's
-arrow property also play the bow impact. Neutral non-player physical
-hits use one of `_enemy_hit1.wav` through `_enemy_hit3.wav`; ranged hits add
+Physical hits play their weapon sound and generally add an elemental layer for
+a non-neutral property. Melee instrument hits choose among the three randomized
+sign WAVs and take their element from the instrument, an endow, or the skill.
+Magic plays its element by default. Neutral non-player physical hits use one of
+`_enemy_hit1.wav` through `_enemy_hit3.wav`; ranged hits add
 `attack_bow2.wav`. The target's class or armor does not affect this selection.
 
 Bow weapon impacts use `data\wav\attack_bow2.wav` on each successful hit,
 including every reported hit of a multi-hit skill. The skill hit scheduler
 plays it at each hit's delay, independently of the caster's animation.
-Arrow Rain and Spiritual Strafe retain that bow impact even though the server
-classifies their damage as magic. Their elemental audio still plays alongside it.
+Ranged instrument skills play `_hit_arrow.wav` alongside one of the three
+randomly selected sign WAVs on each physical or magic hit. Arrow Rain and
+Spiritual Strafe with a bow use `attack_bow2.wav` and `_hit_arrow.wav` per
+hit. A non-neutral arrow selects the elemental target effect.
 
 A targeted magic skill with one impact at every level keeps its dedicated sound in
 `skill_presentation.lua` (`sounds[skillId]`, trigger `damage`, or `hit_wav`).
 Its authored effect audio can also supply the dedicated sound. Soul Burn keeps
 `effect\lg_rayofgenesis.wav`. A level-one bolt remains an elemental bolt: skills
 that gain additional hits at higher levels use the elemental recipe at every
-level. Ground, area, and persistent magic also use the elemental recipe on every
-damage notification, even when each packet reports just one hit. A packet
-reporting multiple hits always uses the elemental recipe.
+level. Ground, area, persistent, and multi-hit magic generally use the
+elemental recipe on each damage notification, including one-hit damage ticks.
 
 Only the generic damage impact is replaced. Skill sounds, effect audio, ACT
 events, configured damage/ground sounds, and explicitly authored `hit_wav` audio
@@ -45,9 +47,9 @@ only when the damage is physical and its confirmed property is neutral:
 | One-handed/two-handed staff | `_enemy_hit4.wav` |
 | Mace | `_hit_mace.wav` |
 | Book | `_attack_book.wav` (already present; plays once) |
-| Instrument | `_enemy_hit1.wav` (installed outside `effect\`) |
+| Melee instrument | `_enemy_hit1.wav` (installed outside `effect\`) |
 | Knuckle | Random choice of `_hit_fist1.wav` through `_hit_fist4.wav` |
-| Bow | `_hit_arrow.wav` |
+| Bow hits and ranged instrument normal attacks | `_hit_arrow.wav` |
 
 The existing normal-attack and skill hit schedulers play this layer once per
 successful hit, including each hit of a multi-hit skill. Knuckles choose again
@@ -67,9 +69,12 @@ assets. The mapping uses the existing `data\wav\_enemy_hit1.wav` instead.
 The paired server changes are preserved in `rathena_damage_audio.patch`. They
 extend the normal and skill damage notifications rather than sending another
 damage event. The server captures each hand's element during damage calculation,
-before ammunition consumption or status expiry. Bow and instrument properties
-come from the arrow, including neutral arrows, and the range flag comes from
-the actual damage calculation.
+before ammunition consumption or status expiry. Ranged instrument physical
+hits and ranged weapon-element magic use the equipped arrow's property,
+including neutral arrows. Arrow Rain keeps that property for the entire cast.
+The range flag comes from the actual damage calculation. For older packets,
+the client can use the local player's equipped arrows for ranged magic or the
+instrument's property for melee physical hits.
 
 The custom packets are enabled for the paired `PACKETVER == 20080910` server
 through `ENABLE_OPENMIDGARD_DAMAGE_AUDIO` in `clif.cpp`. That server must be used
@@ -81,7 +86,7 @@ Both packets are 38 bytes. `0x7F10` has the first 33 bytes of `0x02E1` and
 
 | Offset | Size | Meaning |
 | --- | --- | --- |
-| 33 | 1 | Flags: physical `1`, magic `2`, long range `4`, player `8` |
+| 33 | 1 | Flags: physical `1`, magic `2`, long range `4`, player `8`, resolved melee instrument element `16`, resolved ranged magic arrow element `32` |
 | 34 | 1 | Right hand/skill/arrow element (`ELE_*`) |
 | 35 | 1 | Right hand weapon (`W_*`) |
 | 36 | 1 | Left hand element |
@@ -103,8 +108,8 @@ python tools/generate_skill_damage_audio.py --server D:/ragnarok/ragnarok
 No build or compilation was performed for this change. Static checks cover
 patch whitespace, server patch application, generated database consistency, and
 the existence and WAV headers of every mapped sound in the installed assets.
-Four Python regression tests cover one-hit ground notifications, targeted
-single-impact magic, persistent/area spells, and level-one bolts:
+Python regression tests cover one-hit ground notifications, targeted
+single-impact magic, persistent/area spells, level-one bolts, and signed ranges.
 
 ```powershell
 python -m unittest discover -s tools -p test_skill_damage_audio.py -v
@@ -117,14 +122,16 @@ each skill's own audio continues to play alongside it:
 | --- | --- |
 | Neutral sword normal attack and physical skill | Existing sword sound + `_hit_sword.wav`, on each successful hit |
 | Fire dagger physical attack/skill | Dagger + fire on each hit |
-| Each listed weapon type | Its exact mapped WAV; instrument varies between the three sign WAVs |
+| Short-range physical instrument hit | One of the three sign WAVs, plus `_enemy_hit1.wav` for a confirmed neutral hit |
 | One-handed/two-handed spear | `_attack_spear.wav` / `attack_spear.wav` respectively |
 | Each specified magic element | Element only for a skill with multiple hits |
 | Storm Gust, Meteor Storm, Earth Strain | Water, fire, or earth on each damage tick, including packets with one hit |
 | Level-one versus higher-level bolt | Same elemental sound, once per actual hit |
-| Arrow Rain or Spiritual Strafe with a bow | `attack_bow2.wav` + resolved element on each hit/tick, despite magic damage classification |
+| Arrow Rain or Spiritual Strafe with a bow | `attack_bow2.wav` + `_hit_arrow.wav` on each hit |
+| Ranged physical or magic instrument skill | One randomly selected sign WAV + `_hit_arrow.wav` on each hit |
 | Soul Burn | Dedicated sound, without neutral or weapon hit audio |
-| Bow/instrument with fire, water, and neutral arrows | Weapon + matching non-neutral arrow element; neutral arrow has weapon only |
+| Ranged physical skill with a bow | Bow impact, plus `_hit_arrow.wav` for confirmed neutral hits |
+| Ranged normal physical hit with a bow or instrument | Bow impact + matching non-neutral arrow WAV, or `_hit_arrow.wav` for confirmed neutral hits |
 | Neutral monster melee | One randomized enemy hit WAV |
 | Neutral monster ranged attack/physical skill | One randomized enemy hit WAV + bow |
 | Dual wield with different weapon types/properties | Each hand's sound/property at its own queued impact |

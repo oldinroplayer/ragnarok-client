@@ -3761,6 +3761,7 @@ constexpr u16 kSkillIdSoulStrike = 13;
 constexpr u16 kSkillIdStoneCurse = 16;
 constexpr u16 kSkillIdQuagmire = 92;
 constexpr u16 kSkillIdDarkStrike = 340;
+constexpr u16 kSkillIdArrowRain = 1009;
 constexpr int kEffectIdQuagmire = 95;
 constexpr u32 kSoulStrikeFirstImpactMs = 240;
 
@@ -4009,6 +4010,47 @@ void SpawnAttackProjectile(CGameMode& mode, CGameActor* sourceActor, CGameActor*
         delayFrames);
 }
 
+bool UsesArrowSkillProjectiles(u16 skillId, const CombatHitAudio& hit)
+{
+    if (skillId == 0 || !hit.player || (hit.weaponType != 11 && hit.weaponType != 13)) return false;
+
+    const SkillDamageAudio* skill = FindSkillDamageAudio(skillId);
+    if (skill && skill->consumesArrows) return true;
+    return hit.weaponType == 11 && hit.longRange
+        && (hit.kind == CombatDamageKind::Physical
+            || (hit.kind == CombatDamageKind::Magic && skill && skill->element == -1
+                && skillId != kSpellFistAttackSkillId));
+}
+
+float ResolveSkillArrowTravelFrames(const CGameMode& mode, const CGameActor* sourceActor,
+    const vector3d& targetPos, u16 skillId, const CombatHitAudio& hit)
+{
+    return mode.m_world && sourceActor && UsesArrowSkillProjectiles(skillId, hit)
+        ? ResolveRefProjectileTravelFrames(sourceActor->m_pos, targetPos) : 0.0f;
+}
+
+void SpawnSkillArrowProjectiles(CGameMode& mode, const CGameActor* sourceActor,
+    const vector3d& targetPos, u32 targetGid, float travelFrames, u16 hitCount,
+    const std::vector<u32>& hitDelays, const SkillPresentation* presentation)
+{
+    if (!mode.m_world || !sourceActor || travelFrames == 0.0f
+        || (presentation && !presentation->showArrowProjectiles)) return;
+
+    float nextLaunchFrame = 0.0f;
+    for (size_t hit = 0; hit < hitCount; ++hit) {
+        const float arrivalFrames = hit < hitDelays.size()
+            ? static_cast<float>(hitDelays[hit]) / kWorldProjectileFrameMs : 0.0f;
+        // A miss or immune target can have no damage-number timing.
+        const float scheduledLaunchFrame = arrivalFrames >= travelFrames ? arrivalFrames - travelFrames
+            : static_cast<float>(hit * kSkillHitNumberIntervalMs) / kWorldProjectileFrameMs;
+        // Keep arrows distinct when the display groups hits on the same frame.
+        const float delayFrames = (std::max)(nextLaunchFrame, scheduledLaunchFrame);
+        mode.m_world->SpawnProjectileEffect(sourceActor->m_pos, targetPos, targetGid,
+            WorldProjectileVisual::Arrow, travelFrames, delayFrames, sourceActor->m_gid);
+        nextLaunchFrame = delayFrames + 1.0f;
+    }
+}
+
 u32 ResolveCombatNumberColor(CGameActor* sourceActor, const CGameActor& targetActor, int damage, u8 actionType)
 {
     const bool isLocalPlayerTarget = targetActor.m_gid == g_session.m_gid || targetActor.m_gid == g_session.m_aid;
@@ -4143,7 +4185,16 @@ int ResolveEquippedArrowElement()
     return -1;
 }
 
-int ResolveLegacyWeaponImpactElement(const CGameActor& sourceActor, bool offhand, int& weaponType)
+struct ArrowRainCastElement {
+    u32 casterGid = 0;
+    u32 serverTick = 0;
+    int element = -1;
+};
+
+ArrowRainCastElement g_localArrowRainCastElement;
+
+int ResolveLocalWeaponImpactElement(const CGameActor& sourceActor, bool offhand, int& weaponType,
+    bool longRange, bool requireWeaponMatch = false)
 {
     // Other players' legacy appearances omit arrows and forged properties.
     if (!IsLocalActorId(sourceActor.m_gid)) return -1;
@@ -4159,10 +4210,11 @@ int ResolveLegacyWeaponImpactElement(const CGameActor& sourceActor, bool offhand
     }
     if (!equippedItem) return -1;
     const CombatWeaponInfo* weapon = FindCombatWeaponInfo(static_cast<int>(equippedItem->GetItemId()));
+    if (requireWeaponMatch && weapon->weaponType != weaponType) return -1;
     weaponType = weapon->weaponType;
 
-    // Bow/instrument damage follows the equipped arrow, including neutral arrows.
-    if (weaponType == 11 || weaponType == 13) {
+    // Bow and ranged instrument hits use the equipped arrow's element.
+    if (weaponType == 11 || (weaponType == 13 && longRange)) {
         return ResolveEquippedArrowElement();
     }
 
@@ -4178,6 +4230,29 @@ int ResolveLegacyWeaponImpactElement(const CGameActor& sourceActor, bool offhand
         return equippedItem->m_slot[1] & 0x0f;
     }
     return weapon->element;
+}
+
+bool IsMeleeInstrumentHit(const CombatHitAudio& hit)
+{
+    return hit.kind == CombatDamageKind::Physical && hit.weaponType == 13 && !hit.longRange;
+}
+
+void ApplyLocalRangedMagicArrowElement(CombatHitAudio& hit, const PacketView& packet,
+    const CGameActor* sourceActor, u16 skillId)
+{
+    if (hit.kind != CombatDamageKind::Magic || !hit.player || !hit.longRange
+        || CombatImpactWeaponType(hit) != 11 || skillId == kSpellFistAttackSkillId
+        || !sourceActor || !IsLocalActorId(sourceActor->m_gid)) {
+        return;
+    }
+    const SkillDamageAudio* skill = FindSkillDamageAudio(skillId);
+    if (skill && skill->element == -1) {
+        const bool arrowRainCast = skillId == kSkillIdArrowRain && packet.packetLength >= 16
+            && ReadLE32(packet.data + 4) == g_localArrowRainCastElement.casterGid
+            && ReadLE32(packet.data + 12) == g_localArrowRainCastElement.serverTick;
+        const int arrowElement = arrowRainCast ? g_localArrowRainCastElement.element : ResolveEquippedArrowElement();
+        if (arrowElement >= 0) hit.element = hit.weaponImpactElement = arrowElement;
+    }
 }
 
 CombatHitAudio ApplySpellFistAttackElement(CombatHitAudio hit, const CGameActor* sourceActor, u16 skillId)
@@ -4213,7 +4288,20 @@ CombatHitAudio ResolveCombatHitAudio(const PacketView& packet, CGameActor* sourc
         hit.longRange = (flags & 4) != 0;
         hit.element = packet.data[offhand ? 36 : 34];
         hit.weaponType = packet.data[offhand ? 37 : 35];
+        if (IsMeleeInstrumentHit(hit) && (flags & kMeleeInstrumentElementFlag) == 0) {
+            // Older servers send the equipped arrow's element even for melee instrument hits.
+            const SkillDamageAudio* skill = FindSkillDamageAudio(skillId);
+            hit.element = skill && skill->element >= 0 ? skill->element : -1;
+            if (sourceActor && (skillId == 0 || (skill && skill->element == -1))) {
+                int equippedWeaponType = hit.weaponType;
+                hit.element = ResolveLocalWeaponImpactElement(*sourceActor, offhand, equippedWeaponType,
+                    hit.longRange, /*requireWeaponMatch=*/true);
+            }
+        }
         hit.weaponImpactElement = hit.element;
+        if ((flags & kRangedMagicArrowElementFlag) == 0) {
+            ApplyLocalRangedMagicArrowElement(hit, packet, sourceActor, skillId);
+        }
         return ApplySpellFistAttackElement(hit, sourceActor, skillId);
     }
     // Legacy packets have no property or damage-kind fields. Skill metadata
@@ -4224,7 +4312,8 @@ CombatHitAudio ResolveCombatHitAudio(const PacketView& packet, CGameActor* sourc
     hit.longRange = sourceActor && ShouldSpawnAttackProjectile(*sourceActor);
     hit.kind = skillId == 0 ? CombatDamageKind::Physical : CombatDamageKind::Unknown;
     hit.element = skillId == 0 ? 0 : -1;
-    if (const SkillDamageAudio* skill = FindSkillDamageAudio(skillId)) {
+    const SkillDamageAudio* skill = FindSkillDamageAudio(skillId);
+    if (skill) {
         hit.kind = skill->kind;
         hit.element = skill->element >= 0 ? skill->element : -1;
         hit.weaponImpactElement = skill->element >= 0 ? skill->element : -1;
@@ -4232,11 +4321,22 @@ CombatHitAudio ResolveCombatHitAudio(const PacketView& packet, CGameActor* sourc
     }
     if (sourceActor && hit.player && hit.kind == CombatDamageKind::Physical) {
         int weaponType = hit.weaponType;
-        const int element = ResolveLegacyWeaponImpactElement(*sourceActor, offhand, weaponType);
+        const int element = ResolveLocalWeaponImpactElement(*sourceActor, offhand, weaponType,
+            skillId != 0 && hit.longRange);
         hit.weaponType = weaponType;
-        const SkillDamageAudio* skill = FindSkillDamageAudio(skillId);
-        if (skillId == 0 || (skill && skill->element == -1) || weaponType == 11 || weaponType == 13) {
+        // The server treats basic instrument attacks as melee. Legacy packets
+        // lack a range flag, and the projectile heuristic includes instruments.
+        if (skillId == 0 && weaponType == 13) hit.longRange = false;
+        const bool inheritsWeaponElement = skillId == 0 || (skill && skill->element == -1);
+        const bool arrowWeapon = CombatImpactWeaponType(hit) == 11;
+        if (IsMeleeInstrumentHit(hit)) {
+            if (inheritsWeaponElement) {
+                hit.element = element;
+                hit.weaponImpactElement = element;
+            }
+        } else if (inheritsWeaponElement || arrowWeapon) {
             hit.weaponImpactElement = element;
+            if (hit.longRange && arrowWeapon && element >= 0) hit.element = element;
         }
         if (IsLocalActorId(sourceActor->m_gid)) {
             DbgLog("[CombatAudio] legacy opcode=0x%04X src=%u skill=%u weapon=%d impactElement=%d offhand=%d\n",
@@ -4244,6 +4344,7 @@ CombatHitAudio ResolveCombatHitAudio(const PacketView& packet, CGameActor* sourc
                 hit.weaponType, hit.weaponImpactElement, offhand ? 1 : 0);
         }
     }
+    ApplyLocalRangedMagicArrowElement(hit, packet, sourceActor, skillId);
     return ApplySpellFistAttackElement(hit, sourceActor, skillId);
 }
 
@@ -4257,13 +4358,11 @@ int ResolveElementalHitEffectId(const CombatHitAudio& hit, const CGameActor* sou
     }
 
     int element = hit.weaponImpactElement >= 0 ? hit.weaponImpactElement : hit.element;
-    // Physical arrow notifications can carry the bow's neutral property even
-    // when elemental arrows are equipped. Resolve only the missing visual
-    // property here, before hit delays or ammunition changes can affect it.
-    const bool arrowAttack = hit.kind == CombatDamageKind::Physical && hit.player
-        && (hit.weaponType == 11 || hit.weaponType == 13)
+    // Some physical bow notifications report the weapon's neutral property.
+    // Ranged instrument and magic arrow properties are resolved with the hit.
+    const bool bowAttack = hit.kind == CombatDamageKind::Physical && hit.player && hit.weaponType == 11
         && (skillId == 0 || (skill && skill->element == -1));
-    if (element <= 0 && arrowAttack && sourceActor && IsLocalActorId(sourceActor->m_gid)) {
+    if (element <= 0 && bowAttack && sourceActor && IsLocalActorId(sourceActor->m_gid)) {
         const int arrowElement = ResolveEquippedArrowElement();
         if (arrowElement >= 0) element = arrowElement;
     }
@@ -4434,7 +4533,6 @@ void EmitSkillImpactEffect(CGameActor* targetActor, u16 skillId, u32 delayMs)
         launch(29);
         break;
     case 42: launch(10); break;
-    case 46: launch(64); break;
     case 56: launch(148); break;
     case 57: launch(144); break;
     case 58: launch(150); break;
@@ -4479,7 +4577,8 @@ void EmitSkillImpactEffects(CGameActor* targetActor, u16 skillId, u16 hitCountRa
     }
 }
 
-void QueueCombatHitReaction(CGameActor* sourceActor, CGameActor* targetActor, int attackedMT, int damage, u8 actionType)
+void QueueCombatHitReaction(CGameActor* sourceActor, CGameActor* targetActor, int attackedMT, int damage,
+    u8 actionType, u32 delayMs)
 {
     if (!targetActor) {
         return;
@@ -4487,7 +4586,7 @@ void QueueCombatHitReaction(CGameActor* sourceActor, CGameActor* targetActor, in
 
     WBA hitInfo{};
     hitInfo.gid = sourceActor ? sourceActor->m_gid : 0;
-    hitInfo.time = timeGetTime();
+    hitInfo.time = timeGetTime() + delayMs;
     hitInfo.message = ResolveQueuedCombatMessage(actionType);
     hitInfo.attackedMotionTime = attackedMT;
     // Preserve hit/miss detection. Keep damageKind zero because skill numbers
@@ -5007,6 +5106,7 @@ void HandleActorActionNotify(CGameMode& mode, const PacketView& packet)
 
 void ApplyMapChangeSessionState(const MapChangeInfo& info)
 {
+    g_localArrowRainCastElement = {};
     constexpr size_t kMaxMapName = sizeof(g_session.m_curMap) - 1;
     const size_t copyLen = (std::min)(kMaxMapName, info.mapName.size());
     std::memset(g_session.m_curMap, 0, sizeof(g_session.m_curMap));
@@ -5710,7 +5810,7 @@ public:
                         [this](const char* wave) { return wave && m_wavPath == wave; })) {
                     TryPlayEffectWaveAtPosition(m_position, m_wavPath);
                 }
-                if (m_skillId == kSpellFistAttackSkillId) {
+                if (m_skillId == kSpellFistAttackSkillId && !UsesRangedInstrumentSkillImpact(m_skillId, m_hitAudio)) {
                     if (const char* weaponWave = CombatWeaponWave(m_hitAudio.weaponType, randomValue)) {
                         TryPlayEffectWaveAtPosition(m_position, weaponWave);
                     }
@@ -5779,8 +5879,7 @@ static void PlaySkillDamageSounds(CGameMode& mode, u16 skillId, CGameActor* sour
     const SkillPresentation* presentation = FindSkillPresentation(skillId);
     if (presentation && (presentation->passive || !presentation->hitSoundEnabled)) return;
     if (UsesDedicatedMagicHitAudio(skillId, hitAudio, hitDelays.size())) {
-        // Single-hit magic with its own element uses its dedicated sound.
-        // Weapon-element magic keeps its elemental layer; effect WAVs remain valid.
+        // Dedicated single-impact spells can supply their own per-hit WAV.
         if (!playedSkillSound && presentation && !presentation->hitWavPath.empty()) {
             mode.m_world->m_gameObjectList.push_back(new CScheduledSkillSounds(
                 positionDamage ? nullptr : targetActor, position, presentation->hitWavPath, {hitDelays.front()}));
@@ -5791,11 +5890,13 @@ static void PlaySkillDamageSounds(CGameMode& mode, u16 skillId, CGameActor* sour
     const u32 intervalMs = GetWhiteDamageNumberSettings().delayBetweenNumbersMs;
     const bool whiteNumbers = targetActor && IsWhiteDamageNumber(ResolveCombatNumberKind(damage, actionType),
         ResolveCombatNumberColor(sourceActor, *targetActor, damage, actionType));
+    const bool projectileHits = UsesSoulStrikeProjectiles(skillId)
+        || (sourceActor && UsesArrowSkillProjectiles(skillId, hitAudio));
     u32 previousDelayMs = 0;
     for (size_t hitIndex = 0; hitIndex < hitDelays.size(); ++hitIndex) {
         u32 delayMs = static_cast<u32>(hitIndex) * intervalMs;
-        if (UsesSoulStrikeProjectiles(skillId)) {
-            // These hit times also schedule the ghost balls' arrivals.
+        if (projectileHits) {
+            // These hit times also schedule projectile arrivals.
             delayMs = hitDelays[hitIndex];
         } else if (whiteNumbers) {
             // Preserve this spell's hit spacing independently of other attacks.
@@ -6239,7 +6340,9 @@ void HandleSkillDamageNotify(CGameMode& mode, const PacketView& packet)
             static_cast<unsigned int>(div));
         return;
     }
-    QueueCombatHitReaction(sourceActor, targetActor, attackedMT, damage, actionType);
+    const float arrowTravelFrames = ResolveSkillArrowTravelFrames(mode, sourceActor, targetActor->m_pos, skillId, hitAudio);
+    const u32 arrowImpactDelayMs = static_cast<u32>(std::ceil(arrowTravelFrames * kWorldProjectileFrameMs));
+    QueueCombatHitReaction(sourceActor, targetActor, attackedMT, damage, actionType, arrowImpactDelayMs);
     EmitSkillImpactEffects(targetActor, skillId, displayHitCount);
     if (skillId == kSkillIdHeal && damage > 0) {
         const int healEffectId = ResolveHealVisualEffectId(static_cast<u32>(damage));
@@ -6247,7 +6350,7 @@ void HandleSkillDamageNotify(CGameMode& mode, const PacketView& packet)
             targetActor->LaunchEffect(healEffectId, vector3d{}, 0.0f);
         }
     }
-    const u32 impactDelayMs = UsesSoulStrikeProjectiles(skillId) ? kSoulStrikeFirstImpactMs : 0;
+    const u32 impactDelayMs = UsesSoulStrikeProjectiles(skillId) ? kSoulStrikeFirstImpactMs : arrowImpactDelayMs;
     const SkillPresentation* presentation = FindSkillPresentation(skillId);
     const u32 numberDelayMs = presentation ? static_cast<u32>(presentation->damageNumberDelayMs) : 0;
     std::vector<u32> hitDelays = EmitCombatNumbers(sourceActor, targetActor, damage, actionType, displayHitCount,
@@ -6256,6 +6359,8 @@ void HandleSkillDamageNotify(CGameMode& mode, const PacketView& packet)
         SpawnSoulStrikeProjectiles(mode, skillId, sourceActor, targetActor, targetActor->m_pos,
             displayHitCount, hitDelays);
     }
+    SpawnSkillArrowProjectiles(mode, sourceActor, targetActor->m_pos, targetActor->m_gid,
+        arrowTravelFrames, displayHitCount, hitDelays, presentation);
     EmitElementalHitEffects(sourceActor, targetActor, skillId, damage, actionType, hitDelays, hitAudio);
     PlaySkillDamageSounds(mode, skillId, sourceActor, targetActor, targetActor->m_pos,
         damage, actionType, std::move(hitDelays), hitAudio);
@@ -6336,18 +6441,21 @@ void HandleSkillDamagePositionNotify(CGameMode& mode, const PacketView& packet)
             cellY);
         return;
     }
-    const u32 impactDelayMs = UsesSoulStrikeProjectiles(skillId) ? kSoulStrikeFirstImpactMs : 0;
+    const vector3d& arrowTargetPos = targetActor ? targetActor->m_pos : impactPos;
+    const float arrowTravelFrames = ResolveSkillArrowTravelFrames(mode, sourceActor, arrowTargetPos, skillId, hitAudio);
+    const u32 arrowImpactDelayMs = static_cast<u32>(std::ceil(arrowTravelFrames * kWorldProjectileFrameMs));
+    const u32 impactDelayMs = UsesSoulStrikeProjectiles(skillId) ? kSoulStrikeFirstImpactMs : arrowImpactDelayMs;
     const SkillPresentation* presentation = FindSkillPresentation(skillId);
     const u32 numberDelayMs = presentation ? static_cast<u32>(presentation->damageNumberDelayMs) : 0;
     std::vector<u32> hitDelays;
     if (targetActor) {
-        QueueCombatHitReaction(sourceActor, targetActor, attackedMT, damage, actionType);
+        QueueCombatHitReaction(sourceActor, targetActor, attackedMT, damage, actionType, arrowImpactDelayMs);
         EmitSkillImpactEffects(targetActor, skillId, displayHitCount);
         hitDelays = EmitCombatNumbers(sourceActor, targetActor, damage, actionType, displayHitCount,
             impactDelayMs, numberDelayMs);
     } else {
         hitDelays.resize(displayHitCount);
-        if (UsesSoulStrikeProjectiles(skillId)) {
+        if (impactDelayMs != 0) {
             for (size_t hit = 0; hit < hitDelays.size(); ++hit) {
                 hitDelays[hit] = impactDelayMs + static_cast<u32>(hit) * kSkillHitNumberIntervalMs;
             }
@@ -6356,6 +6464,8 @@ void HandleSkillDamagePositionNotify(CGameMode& mode, const PacketView& packet)
     if (UsesSoulStrikeProjectiles(skillId)) {
         SpawnSoulStrikeProjectiles(mode, skillId, sourceActor, targetActor, impactPos, displayHitCount, hitDelays);
     }
+    SpawnSkillArrowProjectiles(mode, sourceActor, arrowTargetPos, targetActor ? targetActor->m_gid : 0,
+        arrowTravelFrames, displayHitCount, hitDelays, presentation);
 
     EmitGroundSkillEffects(mode, skillId, level, impactPos, displayHitCount);
     EmitElementalHitEffects(sourceActor, targetActor, skillId, damage, actionType, hitDelays, hitAudio);
@@ -6388,6 +6498,10 @@ void HandleGroundSkillNotify(CGameMode& mode, const PacketView& packet)
     const int cellX = static_cast<int>(ReadLE16(packet.data + 10));
     const int cellY = static_cast<int>(ReadLE16(packet.data + 12));
 
+    if (skillId == kSkillIdArrowRain && IsLocalActorId(srcGid)) {
+        // The cast notification precedes hit packets and any last-arrow unequip.
+        g_localArrowRainCastElement = {srcGid, ReadLE32(packet.data + 14), ResolveEquippedArrowElement()};
+    }
     CGameActor* sourceActor = ResolveCombatActor(mode, srcGid, true);
     const vector3d worldPos = ResolveSkillCellWorldPosition(mode.m_world, cellX, cellY);
     if (sourceActor) {

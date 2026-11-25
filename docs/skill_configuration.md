@@ -904,6 +904,11 @@ damage packet. The server also sends `626` (`EF_MADNESS_RED`), now handled by
 the shared, fading red sprite-glow renderer. The caster visual and sound need an in-game
 comparison with the official client.
 
+Bow skills and instrument skills that consume arrows reuse the normal attack
+arrow effect. Each reported hit launches an arrow from the caster toward its
+target. `show_arrow_projectiles` defaults to `true` for eligible skills. Arrow
+Rain sets `show_arrow_projectiles = false` to hide the arrows.
+
 Soul Strike (`13`, `SK_MG_SOULSTRIKE`) uses the installed
 `data\sprite\이펙트\particle1.spr` / `.act` white soul sprite for its projectiles,
 sharing the existing effect sprite cache. The

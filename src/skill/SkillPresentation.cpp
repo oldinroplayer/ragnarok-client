@@ -762,6 +762,7 @@ struct PresentationCatalog {
                 || !ReadBoolean(state, entry, "passive", skill.passive, error)
                 || !ReadBoolean(state, entry, "silence_hit_sound", skill.hitSoundEnabled, error)
                 || !ReadInteger(state, entry, "damage_number_delay_ms", skill.damageNumberDelayMs, error)
+                || !ReadBoolean(state, entry, "show_arrow_projectiles", skill.showArrowProjectiles, error)
                 || !ReadString(state, entry, "hit_wav", skill.hitWavPath, false, error)
                 || (!skill.hitWavPath.empty()
                     && !ValidateResourcePath(skill.hitWavPath, "data\\wav\\", ".wav", error))

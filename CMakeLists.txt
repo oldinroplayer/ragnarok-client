@@ -245,7 +245,7 @@ endif()
 
 ro_add_qt_runtime_deploy(open_midgard "$<TARGET_FILE_DIR:open_midgard>")
 
-# Keep the editable presentation and status icon catalogs beside every executable.
+# Keep the presentation catalogs and custom effect assets beside every executable.
 add_custom_command(TARGET open_midgard POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/skill_presentation.lua"
@@ -253,6 +253,11 @@ add_custom_command(TARGET open_midgard POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/status_icons.lua"
             "$<TARGET_FILE_DIR:open_midgard>/status_icons.lua"
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:open_midgard>/data/texture/effect"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/assets/effects/paralyzing_dart_clock.str"
+            "$<TARGET_FILE_DIR:open_midgard>/data/texture/effect/paralyzing_dart_clock.str"
     VERBATIM
 )
 
@@ -276,6 +281,10 @@ if(RO_ENABLE_DEV_DEPLOY)
         COMMAND ${CMAKE_COMMAND}
                 "-DRO_SRC=${CMAKE_SOURCE_DIR}/status_icons.lua"
                 "-DRO_DST=${RO_DEV_DEPLOY_DIR}/status_icons.lua"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BestEffortCopy.cmake"
+        COMMAND ${CMAKE_COMMAND}
+                "-DRO_SRC=${CMAKE_SOURCE_DIR}/assets/effects/paralyzing_dart_clock.str"
+                "-DRO_DST=${RO_DEV_DEPLOY_DIR}/data/texture/effect/paralyzing_dart_clock.str"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BestEffortCopy.cmake"
         VERBATIM
     )

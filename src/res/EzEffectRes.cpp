@@ -134,6 +134,12 @@ bool CEZeffectRes::LoadFromBuffer(const char* fName, const unsigned char* buffer
 {
     Reset();
 
+    // Suppress the legacy Double Strafe impact even when an effect requests the STR by name.
+    const std::string path = fName ? fName : "";
+    const size_t separator = path.find_last_of("\\/");
+    const char* basename = path.c_str() + (separator == std::string::npos ? 0 : separator + 1);
+    if (_stricmp(basename, "arrowshot.str") == 0) return false;
+
     if (!buffer || size < 36) {
         DbgLog("[EZeffect] invalid buffer file='%s' size=%d\n", fName ? fName : "(null)", size);
         return false;

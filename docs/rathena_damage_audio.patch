@@ -10,34 +10,81 @@
  };
 --- a/src/map/EquipmentAttackCalculator.cpp
 +++ b/src/map/EquipmentAttackCalculator.cpp
-@@ -163,6 +163,14 @@
+@@ -142,14 +142,22 @@
+ 
+ 	}
+ 
++	const bool instrument = sd && sd->weapontype1 == W_MUSICAL;
++	const int instrumentArrowElement = instrument && (wd->flag & BF_LONG)
++		? skill_get_attack_arrow_element(*sd, skill_id) : -1;
++
+ 	//Take weapon's element
+ 	if (!skill_id || element == ELE_WEAPON) {
+ 		if (weapon_position == EQI_HAND_R)
+ 			element = sstatus->rhw.ele;
+ 		else
+ 			element = sstatus->lhw.ele;
+-		if (CriticalHitCalculator::is_skill_using_arrow(src, skill_id) && sd && sd->bonus.arrow_ele && weapon_position == EQI_HAND_R)
+-			element = sd->bonus.arrow_ele;
++		if (weapon_position == EQI_HAND_R && sd) {
++			if (instrumentArrowElement >= 0)
++				element = instrumentArrowElement;
++			else if (!instrument && CriticalHitCalculator::is_skill_using_arrow(src, skill_id) && sd->bonus.arrow_ele)
++				element = sd->bonus.arrow_ele;
++		}
+ 		if (sd && sd->spiritcharm_type != CHARM_TYPE_NONE && sd->spiritcharm >= MAX_SPIRITCHARM)
+ 			element = sd->spiritcharm_type; // Summoning 10 spiritcharm will endow your weapon
+ 		// on official endows override all other elements [helvetica]
+@@ -162,6 +170,12 @@
+ 
  
  	
- 
-+	// Snapshot the property before ammo is consumed or an endow expires.
-+	// Bow/instrument hit audio always follows the equipped arrow's property,
-+	// including neutral arrows (zero), rather than the instrument's endow.
-+	wd->hitAudioElement[weapon_position == EQI_HAND_R ? 0 : 1] =
-+		sd && (sd->weapontype1 == W_BOW || sd->weapontype1 == W_MUSICAL)
-+			? sd->bonus.arrow_ele : element;
-+	wd->hitAudioElementKnown = true;
 +
++	// Snapshot the property before ammo is consumed or an endow expires.
++	const bool bow = sd && sd->weapontype1 == W_BOW;
++	wd->hitAudioElement[weapon_position == EQI_HAND_R ? 0 : 1] =
++		bow ? sd->bonus.arrow_ele : instrumentArrowElement >= 0 ? instrumentArrowElement : element;
++	wd->hitAudioElementKnown = true;
+ 
  	// calc_flag means the element should be calculated for damage only
  	if (calc_for_damage_only)
- 		return element;
 --- a/src/map/battle.cpp
 +++ b/src/map/battle.cpp
-@@ -3833,6 +3833,9 @@
- 		sd->state.arrow_atk = 0;
+@@ -3818,10 +3818,19 @@
+ 		s_ele = rnd()%ELE_ALL;
+ 	}
+ 
++	ad.flag |= battle_range_type(src, target, skill_id, skill_lv);
++
+ 	if (s_ele == ELE_WEAPON) { // pl=-1 : the skill takes the weapon's element
+-		s_ele = sstatus->rhw.ele;
+-		if(sd && sd->spiritcharm_type != CHARM_TYPE_NONE && sd->spiritcharm >= MAX_SPIRITCHARM)
+-			s_ele = sd->spiritcharm_type; // Summoning 10 spiritcharm will endow your weapon
++		const bool rangedArrowWeapon = sd && (ad.flag & BF_LONG) && skill_id != SK_PF_SPELLFIST_HIDDEN
++			&& (sd->weapontype1 == W_BOW || sd->weapontype1 == W_MUSICAL);
++		const int arrowElement = rangedArrowWeapon ? skill_get_attack_arrow_element(*sd, skill_id) : -1;
++		if (arrowElement >= 0) {
++			s_ele = arrowElement;
++		} else {
++			s_ele = sstatus->rhw.ele;
++			if(sd && sd->spiritcharm_type != CHARM_TYPE_NONE && sd->spiritcharm >= MAX_SPIRITCHARM)
++				s_ele = sd->spiritcharm_type; // Summoning 10 spiritcharm will endow your weapon
++		}
+ 	} else if (s_ele == ELE_ENDOWED) //Use status element
+ 		s_ele = status_get_attack_sc_element(src,status_get_sc(src));
+ 	else if (s_ele == ELE_RANDOM) //Use random element
+@@ -3834,8 +3843,8 @@
  		ad.blewcount += battle_blewcount_bonus(sd, skill_id);
  	}
-+
+ 
+-	//Skill Range Criteria
+-	ad.flag |= battle_range_type(src, target, skill_id, skill_lv);
 +	ad.hitAudioElement[0] = ad.hitAudioElement[1] = s_ele;
 +	ad.hitAudioElementKnown = true;
  
- 	//Skill Range Criteria
- 	ad.flag |= battle_range_type(src, target, skill_id, skill_lv);
-@@ -4373,6 +4376,9 @@
+ 	//Infinite defense (plant mode)
+ 	flag.infdef = is_infinite_defense(target, ad.flag)?1:0;
+@@ -4373,6 +4382,9 @@
  	else if (s_ele == ELE_RANDOM) //Use random element
  		s_ele = rnd()%ELE_ALL;
  
@@ -47,7 +94,7 @@
  	//Skill Range Criteria
  	md.flag |= battle_range_type(src, target, skill_id, skill_lv);
  
-@@ -4923,7 +4929,7 @@
+@@ -4923,7 +4935,7 @@
  	damage = wd.damage + wd.damage2;
  
  	if (!wd.hide_damage)
@@ -58,7 +105,35 @@
  		skill_castend_damage_id(src, target, 0, 1, tick, 0);
 --- a/src/map/skill.cpp
 +++ b/src/map/skill.cpp
-@@ -1802,37 +1802,37 @@
+@@ -902,6 +902,27 @@
+  */
+ static int skill_area_temp[8];
+ 
++struct ArrowRainAmmo {
++	int casterId;
++	int element;
++};
++
++static ArrowRainAmmo arrowRainAmmo{0, -1};
++
++static int skill_get_equipped_arrow_element(const map_session_data& sd)
++{
++	const int index = sd.equip_index[EQI_AMMO];
++	const auto* ammo = index >= 0 ? sd.inventory_data[index] : nullptr;
++	return ammo && ammo->type == IT_AMMO && ammo->subtype == AMMO_ARROW ? sd.bonus.arrow_ele : -1;
++}
++
++int skill_get_attack_arrow_element(const map_session_data& sd, uint16 skill_id)
++{
++	if (skill_id == SK_AC_ARROWRAIN && arrowRainAmmo.casterId == sd.bl.id)
++		return arrowRainAmmo.element;
++	return skill_get_equipped_arrow_element(sd);
++}
++
+ int skill_onskillusage(struct map_session_data *sd, struct block_list *bl, uint16 skill_id, t_tick tick) {
+ 	struct block_list *tbl;
+ 	if( sd == NULL || !skill_id )
+@@ -1802,37 +1823,37 @@
  	switch( skill_id ) {
  		case SK_PF_SPELLFIST_HIDDEN:
  			dmg.amotion = 900;/* makes the damage value not overlap with previous damage (when displayed by the client) */
@@ -106,7 +181,7 @@
  			break;
  
  		case SK_SA_FIREBALL:
-@@ -1848,10 +1848,10 @@
+@@ -1848,10 +1869,10 @@
  		case SK_AM_BASILISK1:
  		case SK_AM_BEHOLDER1:
  		case SK_CR_BEHOLDER3:
@@ -119,7 +194,7 @@
  			break;
  		default:
  			if( flag&SD_ANIMATION && dmg.div_ < 2 ) //Disabling skill animation doesn't works on multi-hit.
-@@ -1859,11 +1859,11 @@
+@@ -1859,11 +1880,11 @@
  			if (src->type == BL_SKILL) {
  				TBL_SKILL *su = (TBL_SKILL*)src;
  				if (su->group && skill_get_inf2(su->group->skill_id, INF2_ISTRAP)) { // show damage on trap targets
@@ -133,6 +208,39 @@
  			break;
  	}
  
+@@ -7763,13 +7784,20 @@
+ 	case SK_AC_ARROWSHOWER:
+ 		status_change_end(src, STATUS_CAMOUFLAGE, INVALID_TIMER);
+ 
+-	case SK_CM_DRAGONBREATH:
++	case SK_CM_DRAGONBREATH: {
++		// Arrow Rain spends ammunition inside the hit loop. Preserve the cast's
++		// element even if an early hit consumes the last equipped arrow.
++		const ArrowRainAmmo previousArrowRainAmmo = arrowRainAmmo;
++		if (sd && skill_id == SK_AC_ARROWRAIN)
++			arrowRainAmmo = {src->id, skill_get_equipped_arrow_element(*sd)};
+ 		// Cast center might be relevant later (e.g. for knockback direction)
+ 		skill_area_temp[4] = x;
+ 		skill_area_temp[5] = y;
+ 		i = skill_get_splash(skill_id,skill_lv);
+ 		map_foreachinarea(skill_area_sub,src->m,x-i,y-i,x+i,y+i,BL_CHAR|BL_SKILL,src,skill_id,skill_lv,tick,flag|BCT_ENEMY|1,skill_castend_damage_id);
+-		break;
++		arrowRainAmmo = previousArrowRainAmmo;
++		break;
++	}
+ 
+ 	case SK_BI_EPICLESIS:
+ 		if( (sg = skill_unitsetting(src, skill_id, skill_lv, x, y, 0)) ) {
+--- a/src/map/skill.hpp
++++ b/src/map/skill.hpp
+@@ -513,6 +513,7 @@
+ int skill_get_zeny( uint16 skill_id ,uint16 skill_lv );
+ int skill_get_weapontype( uint16 skill_id );
+ int skill_get_ammotype( uint16 skill_id );
++int skill_get_attack_arrow_element(const map_session_data& sd, uint16 skill_id);
+ int skill_get_ammo_qty( uint16 skill_id, uint16 skill_lv );
+ int skill_get_state(uint16 skill_id);
+ int skill_get_status_count( uint16 skill_id );
 --- a/src/map/clif.hpp
 +++ b/src/map/clif.hpp
 @@ -628,7 +628,8 @@
@@ -166,7 +274,7 @@
  #include "channel.hpp"
  #include "chat.hpp"
  #include "chrif.hpp"
-@@ -4793,9 +4794,45 @@
+@@ -4793,9 +4794,58 @@
  ///     11 = lucky dodge
  ///     12 = (touch skill?)
  ///     13 = multi-hit critical
@@ -194,16 +302,29 @@
 +	const int kind = hitAudio ? hitAudio->flag : skill_id ? skill_get_type(skill_id) : BF_WEAPON;
 +	const bool magic = (kind & BF_MAGIC) != 0;
 +	const bool ranged = hitAudio ? (hitAudio->flag & BF_LONG) != 0
-+		: skill_id ? skill_get_range(skill_id, level) > 3 : status->rhw.range > 3;
++		: skill_id ? skill_get_range2(attacker, skill_id, level, true) > 3 : status->rhw.range > 3;
 +	int element = skill_id ? skill_get_ele(skill_id, level, dst) : ELE_WEAPON;
++	const bool instrument = sd && sd->weapontype1 == W_MUSICAL;
++	const bool bow = sd && sd->weapontype1 == W_BOW;
++	const bool rangedMagicArrow = magic && ranged && (bow || instrument) && element == ELE_WEAPON
++		&& skill_id != SK_PF_SPELLFIST_HIDDEN;
 +	if (element == ELE_ENDOWED) element = status_get_attack_sc_element(attacker, status_get_sc(attacker));
-+	const int right = hitAudio && hitAudio->hitAudioElementKnown ? hitAudio->hitAudioElement[0]
++	const bool haveHitElement = hitAudio && hitAudio->hitAudioElementKnown;
++	int right = haveHitElement ? hitAudio->hitAudioElement[0]
 +		: element == ELE_WEAPON ? status->rhw.ele : element;
-+	const int left = hitAudio && hitAudio->hitAudioElementKnown ? hitAudio->hitAudioElement[1]
++	const int left = haveHitElement ? hitAudio->hitAudioElement[1]
 +		: element == ELE_WEAPON ? status->lhw.ele : element;
-+	const bool arrows = !magic && sd && (sd->weapontype1 == W_BOW || sd->weapontype1 == W_MUSICAL);
-+	WBUFB(buf,33) = (magic ? 2 : 1) | (ranged ? 4 : 0) | (sd ? 8 : 0);
-+	WBUFB(buf,34) = arrows ? (hitAudio && hitAudio->hitAudioElementKnown ? right : sd->bonus.arrow_ele) : right;
++	if (!haveHitElement) {
++		if (rangedMagicArrow || (!magic && ranged && instrument)) {
++			const int arrowElement = skill_get_attack_arrow_element(*sd, skill_id);
++			if (arrowElement >= 0) right = arrowElement;
++		} else if (!magic && bow) {
++			right = sd->bonus.arrow_ele;
++		}
++	}
++	WBUFB(buf,33) = (magic ? 2 : 1) | (ranged ? 4 : 0) | (sd ? 8 : 0)
++		| (!magic && instrument && !ranged ? 0x10 : 0) | (rangedMagicArrow ? 0x20 : 0);
++	WBUFB(buf,34) = right;
 +	WBUFB(buf,35) = sd ? sd->weapontype1 : W_FIST;
 +	WBUFB(buf,36) = left;
 +	WBUFB(buf,37) = sd ? (sd->weapontype2 ? sd->weapontype2 : sd->weapontype1) : W_FIST;
@@ -215,7 +336,7 @@
  	struct status_change *sc;
  	int damage = (int)cap_value(sdamage,INT_MIN,INT_MAX);
  	int damage2 = (int)cap_value(sdamage2,INT_MIN,INT_MAX);
-@@ -4846,13 +4883,20 @@
+@@ -4846,13 +4896,20 @@
  #endif
  	WBUFW(buf,24+offset) = div;
  	WBUFB(buf,26+offset) = type;
@@ -239,7 +360,7 @@
  
  	if(disguised(src)) {
  		WBUFL(buf,2) = disguised_bl_id( src->id );
-@@ -4865,7 +4909,7 @@
+@@ -4865,7 +4922,7 @@
  		if(damage > 0) WBUFL(buf,22) = -1;
  		if(damage2 > 0) WBUFL(buf,27+offset) = -1;
  #endif
@@ -248,7 +369,7 @@
  	}
  
  	if(src == dst) {
-@@ -5580,7 +5624,7 @@
+@@ -5580,7 +5637,7 @@
  /// Skill attack effect and damage.
  /// 0114 <skill id>.W <src id>.L <dst id>.L <tick>.L <src delay>.L <dst delay>.L <damage>.W <level>.W <div>.W <type>.B (ZC_NOTIFY_SKILL)
  /// 01de <skill id>.W <src id>.L <dst id>.L <tick>.L <src delay>.L <dst delay>.L <damage>.L <level>.W <div>.W <type>.B (ZC_NOTIFY_SKILL2)
@@ -257,7 +378,7 @@
  {
  	unsigned char buf[64];
  	struct status_change *sc;
-@@ -5612,12 +5656,17 @@
+@@ -5612,12 +5669,17 @@
  	// type 6 (ACTION_SKILL) skills. So we have to do a small
  	// hack to set all type 6 to be sent as type 8 ACTION_ATTACK_MULTIPLE
  	WBUFB(buf,32)=( type == DMG_SINGLE ) ? DMG_MULTI_HIT : type;
@@ -278,7 +399,7 @@
  
  	if(disguised(src)) {
  		WBUFL(buf,4)=disguised_bl_id(src->id);
-@@ -5625,7 +5674,7 @@
+@@ -5625,7 +5687,7 @@
  			WBUFL(buf,8)=dst->id;
  		if(damage > 0)
  			WBUFL(buf,24)=-1;
@@ -287,7 +408,7 @@
  	}
  
  	//Because the damage delay must be synced with the client, here is where the can-walk tick must be updated. [Skotlex]
-@@ -5636,7 +5685,7 @@
+@@ -5636,7 +5698,7 @@
  /// Ground skill attack effect and damage (ZC_NOTIFY_SKILL_POSITION).
  /// 0115 <skill id>.W <src id>.L <dst id>.L <tick>.L <src delay>.L <dst delay>.L <x>.W <y>.W <damage>.W <level>.W <div>.W <type>.B
  /*

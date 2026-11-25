@@ -15,6 +15,7 @@
 -- source_presentation = false skips caster motion, skill-name shouts, and casting/source effects.
 -- shout overrides the exact overhead text, including punctuation; omitted uses name plus "!!".
 -- damage_number_delay_ms = 0 adds a display-only delay to skill damage numbers.
+-- show_arrow_projectiles = false hides travelling arrows for this skill.
 -- casting effects attach to the caster for the cast's duration and stop together.
 -- casting_ground effects share that lifetime but stay at the targeted ground cell.
 -- Add casting_ground = { { effect_id = 50048 } } to reuse the shared ground circle.
@@ -66,6 +67,34 @@ local function elemental_hit_effect(tint)
         str = [[data\texture\effect\4ig_oleumsanctum\oleumsanctum_hit\oleumsanctum_hit.str]],
         saturation_percent = tint and 0 or 100,
         tint = tint,
+    }
+end
+
+local function needle_stinger_effect(effect_id, tint, wav)
+    return {
+        effect_id = effect_id,
+        str = [[data\texture\effect\needle_stinger\needle_stinger\needle_stinger.str]],
+        wav = wav,
+        saturation_percent = 0,
+        tint = tint,
+    }
+end
+
+local function frenzy_shot_effect(effect_id, tint, play_count)
+    return {
+        effect_id = effect_id,
+        renderer = "directional_str",
+        offset_y = -10,
+        saturation_percent = 0,
+        tint = tint,
+        play_count = play_count,
+        directions = {
+            {
+                str = [[data\texture\effect\frenzy_shot\frenzy_shot\frenzy_shot.str]],
+                origin_x = 0, origin_y = -80,
+                end_x = 500, end_y = -80,
+            },
+        },
     }
 end
 
@@ -2614,10 +2643,146 @@ return {
                 },
             },
         },
+        [147] = { -- SK_AC_MAKINGARROW
+            name = "Arrow Crafting",
+            motion_type = 1,
+            cast_motion_type = 1,
+            skill_motion_type = 1,
+            source = {
+                {
+                    effect_id = 50196,
+                    str = [[data\texture\effect\new_banishingpoint\new_banishingpoint_target_bottom\new_banishingpoint_target_bottom.str]],
+                    wav = [[data\wav\effect\]] .. "t_\187\223\191\235.wav",
+                    bottom_effect = true,
+                    bottom_offset_px = 25,
+                    saturation_percent = 0,
+                    tint = 0x4080FF,
+                },
+                {
+                    effect_id = 50197,
+                    str = [[data\texture\effect\new_cart_cannon\new_cart_cannon_fire\new_cart_cannon_fire.str]],
+                    saturation_percent = 0,
+                    tint = 0x4080FF,
+                    play_count = 2,
+                },
+            },
+        },
+        [499] = { -- SK_AC_SPIRITUALSTRAFE
+            name = "Spiritual Strafe",
+            motion_type = 2,
+            source = {
+                frenzy_shot_effect(50195, 0x4080FF),
+            },
+        },
+        [45] = { -- SK_AC_IMPROVECONCENTRATION
+            name = "Improve Concentration",
+            motion_type = 1,
+            cast_motion_type = 1,
+            skill_motion_type = 1,
+            begin_effect_id = 43,
+            source = {
+                {
+                    effect_id = 50201,
+                    str = [[data\texture\effect\]] .. "\199\207\190\225\198\247\188\199.str",
+                    wav = [[data\wav\effect\ac_concentration.wav]],
+                },
+                {
+                    effect_id = 50202,
+                    str = [[data\texture\effect\new_cart_cannon\new_cart_cannon_fire\new_cart_cannon_fire.str]],
+                    play_count = 2,
+                },
+            },
+        },
+        [46] = { -- SK_AC_DOUBLESTRAFE
+            name = "Double Strafe",
+            motion_type = 2,
+            source = {
+                frenzy_shot_effect(50200, 0x40FF40, 2),
+            },
+        },
+        [807] = { -- SK_AC_PARALIZINGDART
+            name = "Paralyzing Dart",
+            motion_type = 2,
+            source = {
+                { effect_id = 50204 },
+                { effect_id = 50205 },
+            },
+            target = {
+                {
+                    effect_id = 1360,
+                    str = [[data\texture\effect\paralyzing_dart_clock.str]],
+                    screen_offset_y_px = -90,
+                },
+                { effect_id = 50205 },
+            },
+        },
+        [831] = { -- SK_AC_TRANQUILIZINGDART
+            name = "Tranquilizing Dart",
+            motion_type = 2,
+            source = {
+                { effect_id = 50204 },
+                { effect_id = 50205 },
+            },
+            target = {
+                { effect_id = 579 },
+                { effect_id = 50205 },
+            },
+        },
+        [2017] = { -- SK_AC_CHARGEDARROW
+            name = "Charged Arrow",
+            motion_type = 2,
+            source = {
+                {
+                    effect_id = 50198,
+                    renderer = "directional_str",
+                    offset_y = -10,
+                    directions = {
+                        {
+                            str = [[data\texture\effect\crescivebolt\crescivebolt\crescivebolt.str]],
+                            origin_x = -24, origin_y = -58,
+                            end_x = -266, end_y = -58,
+                        },
+                    },
+                },
+            },
+        },
+        [47] = { -- SK_AC_ARROWSHOWER
+            name = "Arrow Shower",
+            motion_type = 2,
+            show_arrow_projectiles = false,
+            ground = {
+                needle_stinger_effect(50199, 0x40FF40),
+            },
+        },
+        [1009] = { -- SK_AC_ARROWRAIN
+            name = "Arrow Rain",
+            motion_type = 2,
+            show_arrow_projectiles = false,
+            ground = {
+                needle_stinger_effect(50194, 0x4080FF, [[data\wav\attack_bow.wav]]),
+            },
+        },
     },
     -- Effect IDs also configure recovery boosts: 331 = HP, 332 = SP.
     -- These are triggered by recovery packets, independently of skills[4]/skills[9].
     effects = {
+        [50204] = { -- Paralyzing Dart and Tranquilizing Dart.
+            renderer = "directional_str",
+            offset_y = -10,
+            directions = {
+                {
+                    str = [[data\texture\effect\chain_reaction_shot\chain_reaction_shot\chain_reaction_shot.str]],
+                    -- The authored shot travels left from the muzzle smoke.
+                    origin_x = -30, origin_y = -60,
+                    end_x = -380, end_y = -60,
+                },
+            },
+        },
+        [50205] = { -- Red caster flash for both darts.
+            str = [[data\texture\effect\new_cart_cannon\new_cart_cannon_fire\new_cart_cannon_fire.str]],
+            saturation_percent = 0,
+            tint = 0xFF4040,
+        },
         [50143] = elemental_hit_effect(), -- Water: original colors.
         [50144] = { -- Earth.
             str = [[data\texture\effect\new_strantumtremor\new_strantumtremor_hit\new_strantumtremor_hit.str]],
@@ -2644,9 +2809,7 @@ return {
             str = [[data\texture\effect\abyss_square\abyss_square_hit\abyss_square_hit.str]],
         },
         [50150] = { -- Ghost.
-            str = [[data\texture\effect\arbitrium\arbitrium_hit\arbitrium_hit.str]],
-            saturation_percent = 0,
-            tint = 0xFFFF00,
+            str = [[data\texture\effect\overslash\overslash_hit\overslash_hit.str]],
         },
         [50131] = { -- Spell Fist: Fire Bolt.
             str = [[data\texture\effect\new_spellfist\new_spellfist_fire\new_spellfist_fire.str]],
@@ -2713,6 +2876,9 @@ return {
         },
         [507] = { -- Mind Games: the server launches this visual; keep it silent.
             str = [[data\texture\effect\mapae.str]],
+        },
+        [579] = { -- EF_ITEM_ZZZ
+            str = [[data\texture\effect\sleep.str]],
         },
         [50088] = { -- Water Tetra Vortex: the server's water-form completion selects this.
             str = [[data\texture\effect\tetravortex\tetra_04_water_explosion\tetra_04_water_expn.str]],

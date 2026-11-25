@@ -19,10 +19,19 @@ struct CombatHitAudio {
     const char* waveOverride = nullptr; // Replaces all default hit-audio layers.
 };
 
+inline int CombatImpactWeaponType(const CombatHitAudio& hit)
+{
+    // Musical instruments use the bow impact for long-range damage.
+    return hit.weaponType == 13 && hit.longRange ? 11 : hit.weaponType;
+}
+
 inline constexpr std::uint16_t kActorDamageAudioPacket = 0x7F10;
 inline constexpr std::uint16_t kSkillDamageAudioPacket = 0x7F11;
 inline constexpr int kDamageAudioPacketSize = 38;
+inline constexpr std::uint8_t kMeleeInstrumentElementFlag = 0x10;
+inline constexpr std::uint8_t kRangedMagicArrowElementFlag = 0x20;
 inline constexpr std::uint16_t kSpellFistAttackSkillId = 158;
+inline constexpr char kArrowHitWave[] = "data\\wav\\_hit_arrow.wav";
 
 struct CombatWeaponInfo {
     int firstItemId;
@@ -116,7 +125,7 @@ inline const char* CombatNeutralWeaponWave(const CombatHitAudio& hit, std::uint3
     if (!hit.player || hit.kind != CombatDamageKind::Physical
         || hit.weaponImpactElement != 0) return nullptr;
 
-    switch (hit.weaponType) {
+    switch (CombatImpactWeaponType(hit)) {
     case 1: // Dagger / katar.
     case 16: return "data\\wav\\_hit_dagger.wav";
     case 2: // One/two-handed swords.
@@ -129,7 +138,7 @@ inline const char* CombatNeutralWeaponWave(const CombatHitAudio& hit, std::uint3
     case 9: return "data\\wav\\_hit_mace.wav";
     case 10: // One/two-handed staves.
     case 23: return "data\\wav\\_enemy_hit4.wav";
-    case 11: return "data\\wav\\_hit_arrow.wav";
+    case 11: return kArrowHitWave;
     case 12: {
         static constexpr const char* waves[] = {
             "data\\wav\\_hit_fist1.wav",
@@ -151,6 +160,7 @@ struct SkillDamageAudio {
     int element; // -1 inherits the weapon/ammunition property; -2 is unknown/dynamic.
     bool singleHit; // One impact at every level; ground/area/persistent skills are excluded.
     bool longRange;
+    bool consumesArrows = false;
 };
 
 inline const SkillDamageAudio* FindSkillDamageAudio(int skillId)
@@ -169,21 +179,32 @@ inline const SkillDamageAudio* FindSkillDamageAudio(int skillId)
         ? &skills[first] : nullptr;
 }
 
+inline bool UsesRangedInstrumentSkillImpact(int skillId, const CombatHitAudio& hit)
+{
+    return skillId != 0 && hit.player && hit.longRange && hit.weaponType == 13
+        && (hit.kind == CombatDamageKind::Physical || hit.kind == CombatDamageKind::Magic);
+}
+
 inline std::array<const char*, 3> CombatHitWaves(const CombatHitAudio& hit,
     std::uint32_t randomValue, std::uint16_t skillId = 0)
 {
     if (hit.waveOverride) return { hit.waveOverride, nullptr, nullptr };
+    if (UsesRangedInstrumentSkillImpact(skillId, hit)) {
+        return { CombatWeaponWave(hit.weaponType, randomValue), kArrowHitWave, nullptr };
+    }
+    const int impactWeaponType = CombatImpactWeaponType(hit);
+    const bool rangedArrowSkill = skillId != 0 && hit.player && hit.longRange && impactWeaponType == 11;
     const bool spellFistAttack = skillId == kSpellFistAttackSkillId;
     if (hit.kind == CombatDamageKind::Magic) {
         const SkillDamageAudio* skill = FindSkillDamageAudio(skillId);
-        // Arrow Rain and Spiritual Strafe deal magic damage but still strike
-        // with the bow. Fixed-element spells cast while holding a bow do not.
-        const bool bowSkill = hit.player && hit.weaponType == 11 && skill
+        // Arrow Rain and Spiritual Strafe inherit their attack property and
+        // use the bow impact even though the server classifies them as magic.
+        const bool bowSkill = hit.player && impactWeaponType == 11 && skill
             && skill->element == -1 && !spellFistAttack;
         if (bowSkill) {
-            return { CombatWeaponWave(11, randomValue), "data\\wav\\_hit_arrow.wav", nullptr };
+            return { CombatWeaponWave(11, randomValue), kArrowHitWave, nullptr };
         }
-        return { CombatElementWave(hit.element, spellFistAttack), nullptr, nullptr };
+        return { rangedArrowSkill ? nullptr : CombatElementWave(hit.element, spellFistAttack), nullptr, nullptr };
     }
     if (hit.kind != CombatDamageKind::Physical) return { nullptr, nullptr };
     if (!hit.player && hit.element == 0) {
@@ -194,18 +215,20 @@ inline std::array<const char*, 3> CombatHitWaves(const CombatHitAudio& hit,
         };
         return { waves[randomValue % 3], hit.longRange ? "data\\wav\\attack_bow2.wav" : nullptr };
     }
-    const char* weaponWave = CombatWeaponWave(hit.weaponType, randomValue);
+    const char* weaponWave = CombatWeaponWave(impactWeaponType, randomValue);
     const char* neutralWave = CombatNeutralWeaponWave(hit, randomValue);
     // The book already uses the requested WAV. Play it once per hit.
     if (weaponWave && neutralWave && std::strcmp(weaponWave, neutralWave) == 0) neutralWave = nullptr;
-    return { weaponWave, hit.element > 0 ? CombatElementWave(hit.element, true) : nullptr, neutralWave };
+    const char* elementWave = !rangedArrowSkill && hit.element > 0 ? CombatElementWave(hit.element, true) : nullptr;
+    return { weaponWave, elementWave, neutralWave };
 }
 
 inline bool UsesDedicatedMagicHitAudio(int skillId, const CombatHitAudio& hit, std::size_t hitCount)
 {
-    if (hit.kind != CombatDamageKind::Magic || skillId == kSpellFistAttackSkillId) return false;
+    if (hit.kind != CombatDamageKind::Magic || skillId == kSpellFistAttackSkillId
+        || UsesRangedInstrumentSkillImpact(skillId, hit)) return false;
     const SkillDamageAudio* skill = FindSkillDamageAudio(skillId);
-    // Weapon-element magic keeps its elemental impact even for single-hit skills.
+    // Weapon-element magic uses the generic hit recipe even for single-hit skills.
     if (skill && skill->element == -1) return false;
     return hitCount == 1 && (!skill || skill->singleHit);
 }

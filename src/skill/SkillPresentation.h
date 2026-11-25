@@ -140,6 +140,7 @@ struct SkillPresentation {
     bool hitSoundEnabled = true;
     std::string hitWavPath; // Optional replacement for the default per-hit WAV.
     int damageNumberDelayMs = 0; // Additional display delay, independent of hit audio and effects.
+    bool showArrowProjectiles = true;
     bool sourcePresentation = true; // Caster motion, skill-name shout, and attached source effects.
     bool sourceServerNotified = false;
     bool sourceOncePerCast = false; // Later impact notifications preserve the caster's current action.

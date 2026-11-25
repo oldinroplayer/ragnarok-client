@@ -1877,9 +1877,10 @@ public:
         }
 
         if (!m_initializedTravel) {
-            if (m_visual == WorldProjectileVisual::SoulStrike && m_sourceGid != 0) {
-                // Every soul in the volley leaves the caster's current position.
-                if (!ResolveLiveActorPosition(m_sourceGid, &m_startPos)) return 0;
+            if (m_sourceGid != 0
+                && (m_visual == WorldProjectileVisual::SoulStrike || m_visual == WorldProjectileVisual::Arrow)) {
+                const bool foundSource = ResolveLiveActorPosition(m_sourceGid, &m_startPos);
+                if (!foundSource && m_visual == WorldProjectileVisual::SoulStrike) return 0;
             }
             vector3d resolvedTarget{};
             if (ResolveLiveActorPosition(m_targetGid, &resolvedTarget)) {

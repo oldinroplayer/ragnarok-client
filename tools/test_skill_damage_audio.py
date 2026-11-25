@@ -50,6 +50,32 @@ class SkillDamageAudioTests(unittest.TestCase):
         ])
         self.assertEqual(classified[19], ("Magic", 3, False))
 
+    def test_signed_ranges_preserve_ranged_and_melee_classifications(self):
+        generated = render_skill_damage_audio({
+            1009: {"Name": "SK_AC_ARROWRAIN", "Type": "Magic", "TargetType": "Ground",
+                   "Element": "Weapon", "Range": -9},
+            2: {"Name": "Level-dependent range", "Type": "Weapon",
+                "Range": [{"Level": 1, "Size": 3}, {"Level": 2, "Size": -5}]},
+            3: {"Name": "Melee skill", "Type": "Weapon", "Range": -2},
+        })
+        self.assertIn("{ 1009, CombatDamageKind::Magic, -1, false, true }", generated)
+        self.assertIn("{ 2, CombatDamageKind::Physical, 0, true, true }", generated)
+        self.assertIn("{ 3, CombatDamageKind::Physical, 0, true, false }", generated)
+
+    def test_arrow_requirements_cover_damage_skills_and_ground_unit_parent(self):
+        arrows = {"Ammo": {"Arrow": True}}
+        generated = render_skill_damage_audio({
+            316: {"Name": "SK_BA_MELODYSTRIKE", "Type": "Weapon", "Range": 9, "Requires": arrows},
+            1009: {"Name": "SK_AC_ARROWRAIN", "Type": "Magic", "TargetType": "Ground",
+                   "Range": -9, "Requires": arrows},
+            2418: {"Name": "SK_CL_SEVERERAINSTORM", "TargetType": "Ground", "Range": 9, "Requires": arrows},
+            3: {"Name": "Other ammo", "Type": "Weapon", "Range": 9, "Requires": {"Ammo": {"Bullet": True}}},
+        })
+        self.assertIn("{ 316, CombatDamageKind::Physical, 0, true, true, true }", generated)
+        self.assertIn("{ 1009, CombatDamageKind::Magic, 0, false, true, true }", generated)
+        self.assertIn("{ 2418, CombatDamageKind::Unknown, 0, false, true, true }", generated)
+        self.assertIn("{ 3, CombatDamageKind::Physical, 0, true, true }", generated)
+
 
 class WeaponDamageAudioTests(unittest.TestCase):
     def classify(self, items):
