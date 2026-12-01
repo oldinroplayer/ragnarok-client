@@ -74,7 +74,6 @@ public:
 
 namespace {
 
-constexpr int kUiChatEventMsg = 101;
 constexpr u32 kSystemNoticeColor = 0x0080C0FFu;
 constexpr u32 kActorChatBubbleBaseLifetimeMs = 3200;
 constexpr u32 kActorChatBubblePerCharLifetimeMs = 90;
@@ -514,6 +513,7 @@ constexpr u16 kSkillIdShieldChainAttack = 946;
 constexpr u16 kSkillIdShieldSlam = 947;
 constexpr u16 kSkillIdRapidSmiting = 480;
 constexpr u16 kSkillIdAutoGuard = 249;
+constexpr u16 kSkillIdMoonlightSonata = 312;
 constexpr u16 kSkillIdParry = 356;
 constexpr u16 kSkillIdSoulBurn = 375;
 constexpr u16 kSkillIdStasis = 894;
@@ -940,13 +940,14 @@ CGameActor* EnsureRuntimeActor(CGameMode& mode, u32 gid, bool preferPc);
 void ApplyStatusChangePacket(CGameMode& mode, int statusType, u32 actorId, bool active, u32 remainingMs, int value1 = 0)
 {
     const bool sphereStatus = statusType >= kStatusTypeSphere1 && statusType <= kStatusTypeSphere4;
+    const int songStatusIndex = CGameActor::FindSongStatusIndex(statusType);
     const int sphereCastLevel = sphereStatus && active && IsLocalActorId(actorId)
         ? g_session.ConfirmElementalSphereSkillLevel() : 0;
     // Status visuals belong to the affected actor; only the local player's
     // status icons belong in the UI.
     if ((statusType == kStatusTypeFrenzy || statusType == kStatusTypeBloodsport
             || statusType == kStatusTypeMilleniumShields || statusType == kStatusTypeEnergyCoat
-            || sphereStatus) && actorId != 0) {
+            || sphereStatus || songStatusIndex >= 0) && actorId != 0) {
         CGameActor* actor = ResolveNotifyEffectActor(mode, actorId);
         // The local bootstrap creates a CPlayer; do not replace it with a generic
         // placeholder if the status arrives first. Its icon retains the status.
@@ -956,7 +957,10 @@ void ApplyStatusChangePacket(CGameMode& mode, int statusType, u32 actorId, bool 
             else if (statusType == kStatusTypeBloodsport) actor->SetBloodsportStatus(active, remainingMs);
             else if (statusType == kStatusTypeEnergyCoat) actor->SetEnergyCoatStatus(active, remainingMs);
             else if (statusType == kStatusTypeMilleniumShields) actor->SetMilleniumShieldsStatus(active, remainingMs);
-            else {
+            else if (songStatusIndex >= 0) {
+                actor->SetSongStatus(songStatusIndex, active, remainingMs,
+                    mode.m_mapLoadingStage == CGameMode::MapLoading_None);
+            } else {
                 if (sphereCastLevel != 0) actor->SetElementalSphereCastLevel(sphereCastLevel);
                 actor->SetSphereStatus(statusType - kStatusTypeSphere1, active, value1);
             }
@@ -1214,10 +1218,13 @@ void HandleUseItemAck2(CGameMode& mode, const PacketView& packet)
     const int remainingAmount = static_cast<int>(ReadLE16(packet.data + 10));
     const bool ok = packet.data[12] != 0;
 
-    // These scrolls select the summon level before the level-less casting notification.
-    if (ok && itemId >= 39 && itemId <= 42) {
+    if (ok) {
         if (CGameActor* actor = ResolveNotifyEffectActor(mode, actorId)) {
-            actor->NoteElementalSummonRequest(static_cast<int>(itemId - 38));
+            if (actor->m_stateId == kGameActorInstrumentPerformanceStateId) actor->SetState(0);
+            // These scrolls select the summon level before the level-less casting notification.
+            if (itemId >= 39 && itemId <= 42) {
+                actor->NoteElementalSummonRequest(static_cast<int>(itemId - 38));
+            }
         }
     }
 
@@ -1272,6 +1279,10 @@ void HandleUseItemAck(CGameMode& mode, const PacketView& packet)
     mode.m_lastCardItemIndex = ok && item && g_ttemmgr.IsCardItem(item->GetItemId()) ? static_cast<int>(itemIndex) : 0;
 
     if (ok) {
+        if (CGameActor* player = mode.m_world ? mode.m_world->m_player : nullptr;
+            player && player->m_stateId == kGameActorInstrumentPerformanceStateId) {
+            player->SetState(0);
+        }
         if (const ITEM_INFO* existing = item) {
             const int currentAmount = (std::max)(0, existing->m_num);
             const int consumedAmount = currentAmount - (std::max)(0, remainingAmount);
@@ -3762,6 +3773,9 @@ constexpr u16 kSkillIdStoneCurse = 16;
 constexpr u16 kSkillIdQuagmire = 92;
 constexpr u16 kSkillIdDarkStrike = 340;
 constexpr u16 kSkillIdArrowRain = 1009;
+constexpr u16 kSkillIdVulcanArrow = 394;
+constexpr int kEffectIdRhythmShootingShot = 50222;
+constexpr int kEffectIdSevereRainstormCast = 50224;
 constexpr int kEffectIdQuagmire = 95;
 constexpr u32 kSoulStrikeFirstImpactMs = 240;
 
@@ -4048,6 +4062,26 @@ void SpawnSkillArrowProjectiles(CGameMode& mode, const CGameActor* sourceActor,
         mode.m_world->SpawnProjectileEffect(sourceActor->m_pos, targetPos, targetGid,
             WorldProjectileVisual::Arrow, travelFrames, delayFrames, sourceActor->m_gid);
         nextLaunchFrame = delayFrames + 1.0f;
+    }
+}
+
+void SpawnVulcanArrowShots(u16 skillId, CGameActor* sourceActor, const vector3d& targetPos,
+    u32 firstImpactDelayMs, const std::vector<u32>& hitDelays)
+{
+    if (skillId != kSkillIdVulcanArrow || !sourceActor || !FindSkillEffectPresentation(kEffectIdRhythmShootingShot)) return;
+
+    constexpr size_t shotCount = 9;
+    constexpr int impactFrame = 8; // The last visible frame of the STR's main shot layer.
+    const u32 hitIntervalMs = hitDelays.size() > 1 && hitDelays[1] >= hitDelays[0]
+        ? hitDelays[1] - hitDelays[0] : kSkillHitNumberIntervalMs;
+    u32 impactDelayMs = firstImpactDelayMs;
+    for (size_t shot = 0; shot < shotCount; ++shot) {
+        if (shot < hitDelays.size()) impactDelayMs = hitDelays[shot];
+        CRagEffect* effect = sourceActor->LaunchEffect(kEffectIdRhythmShootingShot);
+        if (!effect) return;
+        effect->SendMsg(effect, 14, reinterpret_cast<msgparam_t>(&targetPos), 0, 0);
+        effect->ScheduleStrImpact(impactFrame, impactDelayMs, hitIntervalMs);
+        impactDelayMs += hitIntervalMs;
     }
 }
 
@@ -4350,6 +4384,8 @@ CombatHitAudio ResolveCombatHitAudio(const PacketView& packet, CGameActor* sourc
 
 int ResolveElementalHitEffectId(const CombatHitAudio& hit, const CGameActor* sourceActor, u16 skillId = 0)
 {
+    if (skillId == kGreatEchoSkillId) return -1;
+
     const SkillDamageAudio* skill = FindSkillDamageAudio(skillId);
     const bool weaponElementMagic = hit.kind == CombatDamageKind::Magic
         && (skillId == kSpellFistAttackSkillId || (skill && skill->element == -1));
@@ -4556,9 +4592,9 @@ void EmitSkillImpactEffect(CGameActor* targetActor, u16 skillId, u32 delayMs)
     }
 }
 
-void EmitSkillImpactEffects(CGameActor* targetActor, u16 skillId, u16 hitCountRaw)
+void EmitSkillImpactEffects(CGameActor* targetActor, u16 skillId, u16 hitCountRaw, bool landedHit = false)
 {
-    if (!targetActor) {
+    if (!targetActor || (skillId == kGreatEchoSkillId && !landedHit)) {
         return;
     }
     if (const SkillPresentation* presentation = FindSkillPresentation(skillId)) {
@@ -4873,7 +4909,7 @@ void StartSitStandAnimation(CGameActor* actor, bool sitting)
     actor->m_stateId = 0;
 }
 
-const char* ResolveSkillFailMessage(u16 skillId, u32 btype, u8 cause)
+std::string ResolveSkillFailMessage(u16 skillId, u16 btype, u16 itemId, u8 cause)
 {
     if (skillId == 1 && cause == 0) {
         switch (btype) {
@@ -4907,14 +4943,43 @@ const char* ResolveSkillFailMessage(u16 skillId, u32 btype, u8 cause)
         return "Not enough SP.";
     case 2:
         return "Not enough HP.";
+    case 3:
+        return "Not enough required materials.";
     case 4:
         return "Action is still on cooldown.";
     case 5:
         return "Not enough Zeny.";
+    case 7:
+        return "Not enough Red Gemstones.";
+    case 8:
+        return "Not enough Blue Gemstones.";
     case 9:
         return "Too much weight.";
+    case 13:
+        return "Not enough Holy Water.";
+    case 14:
+        return "Not enough Ancilla.";
+    case 24:
+        return "This skill requires a Paint Brush.";
+    case 34:
+        return "Equip enough kunai to use this skill.";
+    case 71: // USESKILL_FAIL_NEED_ITEM
+        if (itemId != 0 && btype != 0) {
+            return "This skill requires " + std::to_string(btype) + " x "
+                + g_ttemmgr.GetDisplayName(itemId, true) + ".";
+        }
+        return "Not enough required items.";
+    case 84:
+        return "Not enough bullets equipped.";
     default:
         return "Action failed.";
+    }
+}
+
+void HandleActionFailure(CGameMode&, const PacketView& packet)
+{
+    if (packet.data && packet.packetLength >= 4 && ReadLE16(packet.data + 2) == 0) {
+        g_windowMgr.PushChatEvent("Equip the proper ammunition first.", kSystemNoticeColor, kChatChannelSystem);
     }
 }
 
@@ -4938,10 +5003,11 @@ void HandleSkillFailAck(CGameMode& mode, const PacketView& packet)
     if (skillId == kSkillIdAutoGuard && mode.m_world && mode.m_world->m_player) {
         mode.m_world->m_player->m_autoGuardCastAckUntilTick = 0;
     }
-    const u32 btype = ReadLE16(packet.data + 4);
+    const u16 btype = ReadLE16(packet.data + 4);
+    const u16 itemId = ReadLE16(packet.data + 6);
     const u8 result = packet.data[8];
     const u8 cause = packet.data[9];
-    const char* message = ResolveSkillFailMessage(skillId, btype, cause);
+    const std::string message = ResolveSkillFailMessage(skillId, btype, itemId, cause);
 
     DbgLog("[GameMode] skill fail ack opcode=0x%04X skill=%u num=%u result=%u cause=%u msg='%s'\n",
         packet.packetId,
@@ -4949,11 +5015,9 @@ void HandleSkillFailAck(CGameMode& mode, const PacketView& packet)
         static_cast<unsigned int>(btype),
         static_cast<unsigned int>(result),
         static_cast<unsigned int>(cause),
-        message);
+        message.c_str());
 
-    g_windowMgr.SendMsg(kUiChatEventMsg,
-        reinterpret_cast<msgparam_t>(message),
-        static_cast<int>(kSystemNoticeColor));
+    g_windowMgr.PushChatEvent(message.c_str(), kSystemNoticeColor, kChatChannelSystem);
 }
 
 bool IsDevotionDamageNotify(const CGameActor* sourceActor, const CGameActor* targetActor,
@@ -5499,7 +5563,12 @@ void StartSkillSourceAnimation(CGameActor* actor, const vector3d* targetPos, int
     }
     actor->SendMsg(actor, 83, 0, 0, 0);
     const int durationMs = attackMotionMs > 0 ? attackMotionMs : kDefaultSkillMotionTime;
-    if (packetInfo.useConfiguredMotion) {
+    if (actor->m_isPc != 0 && (skillId == kSkillIdAcousticRythm || skillId == kSkillIdBattleDrums
+            || skillId == kSkillIdMoonlightSonata || skillId == kSkillIdImpressiveRiff
+            || skillId == kSkillIdMagicStrings)) {
+        actor->SetState(kGameActorInstrumentPerformanceStateId);
+        actor->ProcessMotion();
+    } else if (packetInfo.useConfiguredMotion) {
         actor->PlaySkillMotion(packetInfo.motionType, durationMs, false);
     } else {
         actor->SetModifyFactorOfmotionSpeed(durationMs);
@@ -6216,11 +6285,15 @@ void HandleSkillCastAck(CGameMode& mode, const PacketView& packet)
             }
             sourceActor->SetState(motionToApply);
         }
-        if (beginEffectId >= 0 && (!presentation
+        const bool beginEffectOverlay = presentation && presentation->beginEffectOverlay;
+        if (beginEffectId >= 0 && (!presentation || beginEffectOverlay
                 || (presentation->castingEffects.empty() && presentation->castingGroundEffects.empty()
                     && presentation->castingTargetEffects.empty()))) {
             sourceActor->SendMsg(sourceActor, 85, beginEffectId, 0, 0);
-            if (sourceActor->m_beginSpellEffect) sourceActor->m_beginSpellEffect->SetCastDurationMs(castTimeMs);
+            if (CRagEffect* beginEffect = sourceActor->m_beginSpellEffect) {
+                beginEffect->SetCastDurationMs(castTimeMs);
+                if (beginEffectOverlay) beginEffect->SuppressPresentationSound();
+            }
         }
         if (castTimeMs > 0) {
             sourceActor->SendMsg(sourceActor, 82, castTimeMs, 0, 0);
@@ -6325,7 +6398,7 @@ void HandleSkillDamageNotify(CGameMode& mode, const PacketView& packet)
             damage,
             static_cast<unsigned int>(actionType));
         MaybeStartGrimtoothSourcePresentation(sourceActor, srcGid, targetActor->m_pos);
-    } else {
+    } else if (skillId != kSkillIdSevereRainstorm && skillId != kSkillIdSevereRainstormMelee) {
         StartSkillSourceAnimation(sourceActor, &targetActor->m_pos, attackMT, skillId, targetActor, displayHitCount);
     }
     // Area skills such as Ignition Break send this marker to animate the
@@ -6343,7 +6416,7 @@ void HandleSkillDamageNotify(CGameMode& mode, const PacketView& packet)
     const float arrowTravelFrames = ResolveSkillArrowTravelFrames(mode, sourceActor, targetActor->m_pos, skillId, hitAudio);
     const u32 arrowImpactDelayMs = static_cast<u32>(std::ceil(arrowTravelFrames * kWorldProjectileFrameMs));
     QueueCombatHitReaction(sourceActor, targetActor, attackedMT, damage, actionType, arrowImpactDelayMs);
-    EmitSkillImpactEffects(targetActor, skillId, displayHitCount);
+    EmitSkillImpactEffects(targetActor, skillId, displayHitCount, damage > 0 && actionType != kNotifyActLuckyDodge);
     if (skillId == kSkillIdHeal && damage > 0) {
         const int healEffectId = ResolveHealVisualEffectId(static_cast<u32>(damage));
         if (healEffectId > 0) {
@@ -6361,6 +6434,7 @@ void HandleSkillDamageNotify(CGameMode& mode, const PacketView& packet)
     }
     SpawnSkillArrowProjectiles(mode, sourceActor, targetActor->m_pos, targetActor->m_gid,
         arrowTravelFrames, displayHitCount, hitDelays, presentation);
+    SpawnVulcanArrowShots(skillId, sourceActor, targetActor->m_pos, impactDelayMs, hitDelays);
     EmitElementalHitEffects(sourceActor, targetActor, skillId, damage, actionType, hitDelays, hitAudio);
     PlaySkillDamageSounds(mode, skillId, sourceActor, targetActor, targetActor->m_pos,
         damage, actionType, std::move(hitDelays), hitAudio);
@@ -6426,7 +6500,7 @@ void HandleSkillDamagePositionNotify(CGameMode& mode, const PacketView& packet)
                 cellX,
                 cellY);
             MaybeStartGrimtoothSourcePresentation(sourceActor, srcGid, impactPos);
-        } else {
+        } else if (skillId != kSkillIdSevereRainstorm && skillId != kSkillIdSevereRainstormMelee) {
             StartSkillSourceAnimation(sourceActor, &impactPos, attackMT, skillId, targetActor, displayHitCount);
         }
     }
@@ -6450,7 +6524,7 @@ void HandleSkillDamagePositionNotify(CGameMode& mode, const PacketView& packet)
     std::vector<u32> hitDelays;
     if (targetActor) {
         QueueCombatHitReaction(sourceActor, targetActor, attackedMT, damage, actionType, arrowImpactDelayMs);
-        EmitSkillImpactEffects(targetActor, skillId, displayHitCount);
+        EmitSkillImpactEffects(targetActor, skillId, displayHitCount, damage > 0 && actionType != kNotifyActLuckyDodge);
         hitDelays = EmitCombatNumbers(sourceActor, targetActor, damage, actionType, displayHitCount,
             impactDelayMs, numberDelayMs);
     } else {
@@ -6466,6 +6540,7 @@ void HandleSkillDamagePositionNotify(CGameMode& mode, const PacketView& packet)
     }
     SpawnSkillArrowProjectiles(mode, sourceActor, arrowTargetPos, targetActor ? targetActor->m_gid : 0,
         arrowTravelFrames, displayHitCount, hitDelays, presentation);
+    SpawnVulcanArrowShots(skillId, sourceActor, arrowTargetPos, impactDelayMs, hitDelays);
 
     EmitGroundSkillEffects(mode, skillId, level, impactPos, displayHitCount);
     EmitElementalHitEffects(sourceActor, targetActor, skillId, damage, actionType, hitDelays, hitAudio);
@@ -6506,6 +6581,9 @@ void HandleGroundSkillNotify(CGameMode& mode, const PacketView& packet)
     const vector3d worldPos = ResolveSkillCellWorldPosition(mode.m_world, cellX, cellY);
     if (sourceActor) {
         StartSkillSourceAnimation(sourceActor, &worldPos, kDefaultSkillMotionTime, skillId);
+        if (skillId == kSkillIdSevereRainstorm) {
+            sourceActor->LaunchEffect(kEffectIdSevereRainstormCast);
+        }
     }
     if (skillId == kSkillIdQuagmire) {
         if (CRagEffect* effect = SpawnWorldSkillEffect(mode, kEffectIdQuagmire, worldPos)) {
@@ -7073,8 +7151,8 @@ void HandleSkillUnitSet(CGameMode& mode, const PacketView& packet)
         }
         return;
     }
-    if (unitId >= 241 && unitId <= 244) {
-        // Insignia updates retain the center's existing animation phase.
+    if (effectId == kRagEffectSevereRainstorm || (unitId >= 241 && unitId <= 244)) {
+        // Repeated updates of the same unit retain its animation phase.
         const vector3d worldPos = ResolveSkillCellWorldPosition(mode.m_world, cellX, cellY);
         for (CGameObject* object : mode.m_world->m_gameObjectList) {
             auto* effect = dynamic_cast<CRagEffect*>(object);
@@ -8956,6 +9034,19 @@ void HandleNotifyPlayerChat(CGameMode& mode, const PacketView& packet)
     }
 }
 
+void HandleNpcChat(CGameMode& mode, const PacketView& packet)
+{
+    // ZC_NPC_CHAT also carries server notices such as skill ammunition shortages.
+    if (!packet.data || packet.packetLength <= 12) {
+        return;
+    }
+
+    const u32 color = (static_cast<u32>(packet.data[8]) << 16)
+        | (static_cast<u32>(packet.data[9]) << 8)
+        | static_cast<u32>(packet.data[10]);
+    RecordChat(mode, ExtractPacketString(packet, 12), color, kChatChannelSystem);
+}
+
 void HandleWhisper(CGameMode& mode, const PacketView& packet)
 {
     // Ref: Zc_Whisper (0x0097)
@@ -10397,6 +10488,7 @@ void RegisterDefaultGameModePacketHandlers(CGameModePacketRouter& router)
     RegisterHandlerIfValid(router, receiveProfile.skillNoDamageNotify, HandleSkillNoDamageNotify);
     router.Register(0x0139, HandleAttackFailureForDistance);
     router.Register(0x013A, HandleAttackRange);
+    router.Register(0x013B, HandleActionFailure);
     RegisterHandlerIfValid(router, receiveProfile.actorStateChangeExtended, HandleActorStateChange);
     router.Register(0x0121, HandleCartInfo);
     router.Register(0x012B, HandleCartOff);
@@ -10404,6 +10496,7 @@ void RegisterDefaultGameModePacketHandlers(CGameModePacketRouter& router)
     // Chat/system text pathways.
     router.Register(0x008D, HandleNotifyChat);
     router.Register(0x008E, HandleNotifyPlayerChat);
+    router.Register(0x02C1, HandleNpcChat);
     router.Register(0x0109, HandleNotifyChatParty);
     router.Register(0x017F, HandleNotifyChatGuild);
     router.Register(0x0097, HandleWhisper);

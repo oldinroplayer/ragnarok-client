@@ -20,6 +20,7 @@
 -- casting_ground effects share that lifetime but stay at the targeted ground cell.
 -- Add casting_ground = { { effect_id = 50048 } } to reuse the shared ground circle.
 -- Nonempty casting/casting_ground arrays replace the legacy begin_effect_id.
+-- begin_effect_overlay = true also draws the legacy begin effect, without its sound.
 -- ground effects play at the notified ground cell after casting and stay there.
 -- cast_motion_type and skill_motion_type independently select each stage's motion.
 -- Omit either to preserve that stage's legacy motion_type behavior.
@@ -179,6 +180,30 @@ return {
             wav = [[data\wav\_stone_explosion.wav]],
             trigger = "ground_cast",
         },
+        [2426] = { -- SK_BA_GREATECHO
+            wav = [[data\wav\effect\]] .. "mon_\196\167\197\245\176\230.wav",
+            trigger = "ground_cast",
+        },
+        [307] = { -- SK_BA_ACOUSTICRYTHM
+            wav = [[data\wav\effect\]] .. "\177\232\188\173\185\230\181\183.wav",
+            trigger = "no_damage",
+        },
+        [309] = { -- SK_CL_BATTLEDRUMS
+            wav = [[data\wav\effect\]] .. "\192\252\192\229\192\199.wav",
+            trigger = "no_damage",
+        },
+        [320] = { -- SK_BA_IMPRESSIVERIFF
+            wav = [[data\wav\effect\]] .. "\188\174\190\231\192\199 \190\238\189\216\189\197.wav",
+            trigger = "no_damage",
+        },
+        [321] = { -- SK_BA_MAGICSTRINGS
+            wav = [[data\wav\effect\]] .. "\186\234\182\243\177\226\192\199 \189\195.wav",
+            trigger = "no_damage",
+        },
+        [2418] = { -- SK_CL_SEVERERAINSTORM
+            wav = [[data\wav\effect\ag_mystery_illusion.wav]],
+            trigger = "ground_cast",
+        },
         [2222] = { -- SK_SO_SUMMONELEMENTALSPHERES
             wav = [[data\wav\effect\ef_napalmbeat.wav]],
             trigger = "no_damage",
@@ -221,6 +246,14 @@ return {
         [884] = { -- SK_WZ_THUNDERSTORM
             wav = [[data\wav\effect\ef_thunderstorm.wav]],
             trigger = "damage",
+        },
+        [2233] = { -- SK_RG_ARROWSTORM
+            wav = [[data\wav\arrowstorm.wav]],
+            trigger = "damage",
+        },
+        [5002] = { -- SK_ST_UNLIMIT
+            wav = [[data\wav\effect\ra_unlimit.wav]],
+            trigger = "no_damage",
         },
         [85] = { -- SK_WZ_LORDOFVERMILION
             wav = [[data\wav\effect\ag_tornado_storm.wav]],
@@ -2341,9 +2374,9 @@ return {
             server_notified = true,
             source_server_notified = false,
             target_server_notified = false,
-            source = {
-                { effect_id = 50117 },
-            },
+            -- source = {
+            --     { effect_id = 50117 },
+            -- },
             target = {
                 {
                     effect_id = 2018,
@@ -2360,9 +2393,9 @@ return {
             skill_motion_type = 2,
             motion_type = 2,
             server_notified = false,
-            source = {
-                { effect_id = 50117 },
-            },
+            -- source = {
+            --     { effect_id = 50117 },
+            -- },
             target = {
                 {
                     effect_id = 2020,
@@ -2597,9 +2630,9 @@ return {
             motion_type = 2,
             server_notified = true,
             source_server_notified = false,
-            source = {
-                { effect_id = 50117 },
-            },
+            -- source = {
+            --     { effect_id = 50117 },
+            -- },
             target = {
                 {
                     effect_id = 2036,
@@ -2697,7 +2730,201 @@ return {
             name = "Double Strafe",
             motion_type = 2,
             source = {
-                frenzy_shot_effect(50200, 0x40FF40, 2),
+                frenzy_shot_effect(50200, 0x40E0D0, 2),
+            },
+        },
+        [307] = { -- SK_BA_ACOUSTICRYTHM
+            name = "Acoustic Rythm",
+            motion_type = 16,
+            source = {
+                {
+                    effect_id = 139,
+                    str = [[data\texture\effect\sandman.str]],
+                    screen_offset_y_px = -60,
+                    play_count = 7,
+                },
+                {
+                    effect_id = 1643,
+                    str = [[data\texture\effect\new_soundofdestruction\new_soundofdestruction_cast_bottom\new_soundofdestruction_cast_bottom.str]],
+                    bottom_effect = true,
+                    bottom_offset_px = 20,
+                    play_count = 8,
+                },
+            },
+        },
+        [309] = { -- SK_CL_BATTLEDRUMS
+            name = "Battle Drums",
+            motion_type = 16,
+            source = {
+                {
+                    effect_id = 50231,
+                    str = [[data\texture\effect\pronmarch\pronmarch\pronmarch.str]],
+                    play_count = 10,
+                },
+                {
+                    effect_id = 50232,
+                    str = [[data\texture\effect\pronmarch\pronmarch_cast_bottom\pronmarch_cast_bottom.str]],
+                    bottom_effect = true,
+                    bottom_offset_px = 20,
+                    play_count = 7,
+                },
+                {
+                    effect_id = 50233,
+                    str = [[data\texture\effect\pronmarch\pronmarch_cast\pronmarch_cast.str]],
+                    play_count = 7,
+                },
+            },
+        },
+        [312] = { -- SK_BA_MOONLIGHTSONATA
+            name = "Moonlight Sonata",
+            motion_type = 16,
+            source_once_per_cast = true,
+            source = {
+                {
+                    effect_id = 50237,
+                    str = [[data\texture\effect\gef_nocturn\gef_nocturn\gef_nocturn.str]],
+                    wav = [[data\wav\effect\]] .. "\189\201\191\172\188\211\192\184\183\206.wav",
+                    play_count = 16,
+                },
+                {
+                    effect_id = 50238,
+                    str = [[data\texture\effect\gef_nocturn\gef_nocturn_cast\gef_nocturn_cast.str]],
+                    saturation_percent = 0,
+                    play_count = 5,
+                    tint = 0x80C0FF,
+                },
+                {
+                    effect_id = 50239,
+                    str = [[data\texture\effect\gef_nocturn\gef_nocturn_cast_bottom\gef_nocturn_cast_bottom.str]],
+                    bottom_effect = true,
+                    saturation_percent = 0,
+                    play_count = 5,
+                    tint = 0x80C0FF,
+                },
+            },
+        },
+        [320] = { -- SK_BA_IMPRESSIVERIFF
+            name = "Impressive Riff",
+            motion_type = 17,
+            source = {
+                {
+                    effect_id = 50228,
+                    str = [[data\texture\effect\roki_capriccio\roki_capriccio_cast\roki_capriccio_cast.str]],
+                    play_count = 8,
+                },
+                {
+                    effect_id = 50229,
+                    str = [[data\texture\effect\roki_capriccio\roki_capriccio\rokicapriccio.str]],
+                    play_count = 8,
+                },
+                {
+                    effect_id = 50230,
+                    str = [[data\texture\effect\roki_capriccio\roki_capriccio_cast_bottom\roki_capriccio_cast_bottom.str]],
+                    bottom_effect = true,
+                    bottom_offset_px = 20,
+                    play_count = 8,
+                },
+            },
+        },
+        [321] = { -- SK_BA_MAGICSTRINGS
+            name = "Magic Strings",
+            motion_type = 17,
+            source = {
+                {
+                    effect_id = 50226,
+                    str = [[data\texture\effect\jawaii_serenade\jawaii_serenade\jawaii_serenade.str]],
+                    play_count = 8,
+                },
+                {
+                    effect_id = 50227,
+                    str = [[data\texture\effect\jawaii_serenade\jawaii_serenade_cast_bottom\jawaii_serenade_cast_bottom.str]],
+                    bottom_effect = true,
+                    bottom_offset_px = 20,
+                    play_count = 5,
+                },
+            },
+        },
+        [316] = { -- SK_BA_MELODYSTRIKE
+            name = "Melody Strike",
+            motion_type = 2,
+            show_arrow_projectiles = false,
+            target = {
+                { effect_id = 1220 },
+            },
+        },
+        [394] = { -- SK_CL_ARROWVULCAN
+            name = "Arrow Vulcan",
+            motion_type = 2,
+            show_arrow_projectiles = false,
+            source = {
+                {
+                    effect_id = 50223,
+                    str = [[data\texture\effect\rhythmshooting\rhythmshooting_cast\rhythmshooting_cast.str]],
+                    saturation_percent = 0,
+                    play_count = 3,
+                    tint = 0xFF80C0,
+                },
+            },
+        },
+        [2382] = { -- SK_BA_ECHONOCTURNAE
+            name = "Echo Nocturnae",
+            source_once_per_cast = true,
+            motion_type = 1,
+            cast_motion_type = 1,
+            skill_motion_type = 1,
+            source = {
+                {
+                    effect_id = 50234,
+                    str = [[data\texture\effect\soundblend\soundblend\soundblend.str]],
+                    wav = [[data\wav\effect\]] .. "\184\222\190\198\184\174\192\199\179\235\183\161.wav",
+                    play_count = 4,
+                    saturation_percent = 0,
+                    tint = 0x80C0FF,
+                },
+            },
+        },
+        [53] = { -- SK_BA_TWILIGHTCHORD
+            name = "Twilight Chord",
+            cast_motion_type = 1,
+            casting = {
+                { effect_id = 50235 },
+            },
+        },
+        [2425] = { -- SK_BA_ALLNIGHTLONG
+            name = "All Night Long",
+            cast_motion_type = 1,
+            casting = {
+                { effect_id = 50235 },
+            },
+            target = {
+                {
+                    effect_id = 50240,
+                    str = [[data\texture\effect\nipelheim\nipelheim\nipelheim.str]],
+                    saturation_percent = 0,
+                    tint = 0x80C0FF,
+                },
+            },
+        },
+        [2426] = { -- SK_BA_GREATECHO
+            name = "Great Echo",
+            begin_effect_id = 12,
+            ground = {
+                {
+                    effect_id = 50225,
+                    str = [[data\texture\effect\new_psychicwave\new_psychicwave_bottom\new_psychicwave_bottom.str]],
+                    bottom_effect = true,
+                    bottom_offset_px = 0,
+                    saturation_percent = 0,
+                    tint = 0xFF80C0,
+                },
+            },
+            target = {
+                {
+                    effect_id = 50221,
+                    str = [[data\texture\effect\new_metalicsound\new_metalicsound_hit\new_metalicsound_hit.str]],
+                    saturation_percent = 0,
+                    tint = 0xC02070,
+                },
             },
         },
         [807] = { -- SK_AC_PARALIZINGDART
@@ -2751,7 +2978,7 @@ return {
             motion_type = 2,
             show_arrow_projectiles = false,
             ground = {
-                needle_stinger_effect(50199, 0x40FF40),
+                needle_stinger_effect(50199, 0x40E0D0),
             },
         },
         [1009] = { -- SK_AC_ARROWRAIN
@@ -2762,10 +2989,177 @@ return {
                 needle_stinger_effect(50194, 0x4080FF, [[data\wav\attack_bow.wav]]),
             },
         },
+        [2418] = { -- SK_CL_SEVERERAINSTORM
+            name = "Severe Rainstorm",
+            motion_type = 1,
+            cast_motion_type = 1,
+            skill_motion_type = 1,
+            show_arrow_projectiles = false,
+            source_server_notified = true, -- The ground-skill packet handler launches the caster effect.
+            source = {
+                { effect_id = 50224 },
+            },
+        },
+        [2236] = { -- SK_RG_QUICKSHOT
+            name = "Quick Shot",
+            motion_type = 2,
+            source = {
+                { effect_id = 50206 },
+            },
+            target = {
+                {
+                    effect_id = 50207,
+                    str = [[data\texture\effect\new_aimedbolt\new_aimedbolt_target_loop\new_aimedbolt_target_loop.str]],
+                    saturation_percent = 0,
+                    tint = 0x40E0D0,
+                },
+            },
+        },
+        [2288] = { -- SK_RG_TRIANGLESHOT
+            name = "Triangle Shot",
+            motion_type = 2,
+            source = {
+                { effect_id = 50206 },
+            },
+            target = {
+                {
+                    effect_id = 50208,
+                    str = [[data\texture\effect\new_triangleshot\new_triangleshot_bottom\new_triangleshot_bottom.str]],
+                    bottom_effect = true,
+                    bottom_offset_px = 35,
+                },
+                {
+                    effect_id = 50209,
+                    str = [[data\texture\effect\new_triangleshot\new_triangleshot\new_triangleshot.str]],
+                },
+            },
+        },
+        [2233] = { -- SK_RG_ARROWSTORM
+            name = "Arrow Storm",
+            motion_type = 2,
+            source = {
+                { effect_id = 50206 },
+            },
+            target = {
+                {
+                    effect_id = 50210,
+                    str = [[data\texture\effect\new_arrowstorm\new_arrowstorm_01\new_arrowstorm_01.str]],
+                },
+                {
+                    effect_id = 50211,
+                    str = [[data\texture\effect\new_arrowstorm\new_arrowstorm_00\new_arrowstorm_00.str]],
+                    delay_ms = 400,
+                },
+            },
+        },
+        [5002] = { -- SK_ST_UNLIMIT
+            name = "Unlimit",
+            motion_type = 1,
+            cast_motion_type = 1,
+            skill_motion_type = 1,
+            source = {
+                {
+                    effect_id = 50212,
+                    str = [[data\texture\effect\new_unlimit\new_unlimit\new_unlimit.str]],
+                },
+                {
+                    effect_id = 50213,
+                    str = [[data\texture\effect\new_unlimit\new_unlimit_bottom\new_unlimit_bottom.str]],
+                    bottom_effect = true,
+                    bottom_offset_px = 0,
+                },
+            },
+        },
+        [382] = { -- SK_ST_SHARPSHOOTING
+            name = "Sharp Shooting",
+            motion_type = 2,
+            source = {
+                {
+                    effect_id = 50217,
+                    str = [[data\texture\effect\sincerefaith\sincerefaith_bottom\sincerefaith_bottom.str]],
+                    bottom_effect = true,
+                    bottom_offset_px = 0,
+                    saturation_percent = 0,
+                    tint = 0x40E0D0,
+                },
+                { effect_id = 50206 },
+                {
+                    effect_id = 50220,
+                    renderer = "directional_str",
+                    offset_y = -10,
+                    saturation_percent = 0,
+                    tint = 0x40E0D0,
+                    directions = {
+                        {
+                            str = [[data\texture\effect\roseblossom\roseblossom_shot\roseblossom_shot.str]],
+                            origin_x = 0, origin_y = -60,
+                            end_x = -300, end_y = -60,
+                        },
+                    },
+                },
+            },
+            target = {
+                {
+                    effect_id = 50215,
+                    str = [[data\texture\effect\new_aimedbolt\new_aimedbolt_target_loop\new_aimedbolt_target_loop.str]],
+                    saturation_percent = 0,
+                    tint = 0x40E0D0,
+                },
+                {
+                    effect_id = 50216,
+                    str = [[data\texture\effect\new_aimedbolt\new_aimedbolt_target_end\new_aimedbolt_end.str]],
+                    saturation_percent = 0,
+                    tint = 0x40E0D0,
+                    delay_ms = 667, -- The first animation lasts 40 frames at 60 FPS.
+                },
+                {
+                    effect_id = 50218,
+                    str = [[data\texture\effect\soul_vc_strike\soul_vc_strike_cast\soul_vc_strike_cast.str]],
+                    saturation_percent = 0,
+                    tint = 0x40E0D0,
+                },
+                {
+                    effect_id = 50219,
+                    str = [[data\texture\effect\soul_vc_strike\soul_vc_strike_cast_bottom\soul_vc_strike_cast_bottom.str]],
+                    bottom_effect = true,
+                    bottom_offset_px = 0,
+                    saturation_percent = 0,
+                    tint = 0x40E0D0,
+                },
+            },
+        },
     },
     -- Effect IDs also configure recovery boosts: 331 = HP, 332 = SP.
     -- These are triggered by recovery packets, independently of skills[4]/skills[9].
     effects = {
+        [50235] = { -- Twilight Chord and All Night Long cast start.
+            str = [[data\texture\effect\new_fatal_menace\new_fatal_menace\new_fatal_menace.str]],
+            wav = [[data\wav\effect\ef_beginspell.wav]],
+            screen_offset_y_px = 40,
+            saturation_percent = 0,
+            tint = 0x80C0FF,
+        },
+        [50236] = { -- Light blue Sound Blend cast visual.
+            str = [[data\texture\effect\soundblend\soundblend_cast\soundblend_cast.str]],
+            saturation_percent = 0,
+            tint = 0x80C0FF,
+        },
+        [50224] = { -- Severe Rainstorm cast completion.
+            str = [[data\texture\effect\new_severerainstorm\new_severerainstorm_cast\new_severerainstorm_cast.str]],
+        },
+        [50222] = { -- Vulcan Arrow schedules one shot for each hit.
+            renderer = "directional_str",
+            offset_y = -10,
+            saturation_percent = 0,
+            tint = 0xFF80C0,
+            directions = {
+                {
+                    str = [[data\texture\effect\rhythmshooting\rhythmshooting_shot\rhythmshooting_shot.str]],
+                    origin_x = 0, origin_y = -80,
+                    end_x = -320, end_y = -80,
+                },
+            },
+        },
         [50204] = { -- Paralyzing Dart and Tranquilizing Dart.
             renderer = "directional_str",
             offset_y = -10,
@@ -2782,6 +3176,16 @@ return {
             str = [[data\texture\effect\new_cart_cannon\new_cart_cannon_fire\new_cart_cannon_fire.str]],
             saturation_percent = 0,
             tint = 0xFF4040,
+        },
+        [50206] = { -- Green Cart Cannon caster flash.
+            str = [[data\texture\effect\new_cart_cannon\new_cart_cannon_fire\new_cart_cannon_fire.str]],
+            saturation_percent = 0,
+            tint = 0x40E0D0,
+        },
+        [50214] = { -- Turquoise Axe Boomerang cast.
+            str = [[data\texture\effect\new_axeboomerang\new_axeboomerang_cast\new_axeboomerang_cast.str]],
+            saturation_percent = 0,
+            tint = 0x40E0D0,
         },
         [50143] = elemental_hit_effect(), -- Water: original colors.
         [50144] = { -- Earth.
@@ -3041,6 +3445,15 @@ return {
         [50052] = ground_casting_circle(0x3264FF),   -- Storm Gust: deep blue.
         [50053] = ground_casting_circle(0xFF4030),   -- Meteor Storm: red.
         [50054] = ground_casting_circle(0xB85CFF),   -- Reality Breaker: purple.
+        [1220] = { -- Falling Star.
+            str = [[data\texture\effect\falling_star\falling_star.str]],
+            screen_offset_y_px = 100,
+        },
+        [1371] = { -- Vigor cast artwork.
+            str = [[data\texture\effect\new_vigor\new_vigor_cast\new_vigor_cast.str]],
+            saturation_percent = 0,
+            tint = 0xFF80C0,
+        },
         [1032] = { -- EF_MAXPAIN: brief orange guard barrier; there is no authored STR.
             renderer = "guard_sphere",
             texture = [[data\texture\effect\guardK2.tga]],

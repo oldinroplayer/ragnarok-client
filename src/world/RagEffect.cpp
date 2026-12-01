@@ -39,6 +39,9 @@ constexpr u32 kRecoverySparkleDurationMs = 500;
 constexpr u32 kRecoverySparkleStaggerMs = 10;
 constexpr u32 kSpriteFlashDurationMs = 240;
 constexpr u32 kGrandCrossDurationMs = 1000;
+// The basic skill-unit packet sends only the center. The server applies
+// Severe Rainstorm within five cells of it, including the outermost cells.
+constexpr float kSevereRainstormHalfWidthInCells = 5.5f;
 constexpr u32 kBloodsportMistNotifyDurationMs = 5000;
 constexpr u32 kStatusMistCycleMs = 2400;
 constexpr float kMagicCellHeightInCells = 3.0f;
@@ -1249,6 +1252,30 @@ float ResolveGroundHeight(const vector3d& position)
         return position.y;
     }
     return g_world.m_attr->GetHeight(position.x, position.z);
+}
+
+vector3d PickSevereRainstormOffset(const vector3d& center)
+{
+    const C3dAttr* attr = g_world.m_attr;
+    const float cellSize = static_cast<float>(attr ? attr->m_zoom : 5);
+    const float halfWidth = kSevereRainstormHalfWidthInCells * cellSize;
+    const auto sample = [cellSize, halfWidth](float coordinate, int mapCells) {
+        float minOffset = -halfWidth;
+        float maxOffset = halfWidth;
+        if (mapCells > 0) {
+            const float mapHalfWidth = mapCells * cellSize * 0.5f;
+            minOffset = (std::max)(minOffset, -mapHalfWidth - coordinate);
+            maxOffset = (std::min)(maxOffset, mapHalfWidth - coordinate);
+        }
+        const float fraction = static_cast<float>(rand()) / (RAND_MAX + 1.0f);
+        return minOffset + (maxOffset - minOffset) * fraction;
+    };
+
+    vector3d offset{};
+    offset.x = sample(center.x, attr ? attr->m_width : 0);
+    offset.z = sample(center.z, attr ? attr->m_height : 0);
+    offset.y = ResolveGroundHeight(AddVec3(center, offset)) - center.y;
+    return offset;
 }
 
 CTexture* GetSoftGlowTexture(bool cloud)
@@ -4226,6 +4253,7 @@ void CRagEffect::Init(CRenderObject* master, int effectId, const vector3d& delta
     m_presentationTint = 0xFFFFFF;
     m_presentationGroundPlane = false;
     m_presentationRotationSpeed = 0.0f;
+    m_strFrameIntervalMs = 0.0f;
     m_strPlaysRemaining = 1;
     m_strFadeOutFrame = -1;
     m_strFadeOutFrames = 0;
@@ -4233,6 +4261,7 @@ void CRagEffect::Init(CRenderObject* master, int effectId, const vector3d& delta
     m_presentationBottomOrder = 0;
     m_presentationDrawOverActors = false;
     m_presentationBottomOffsetPx = 4.0f;
+    m_suppressPresentationSound = false;
     m_pendingPresentationSound.clear();
     m_replayPresentationSound.clear();
     m_proceduralPresentation = nullptr;
@@ -4762,6 +4791,24 @@ void CRagEffect::Init(CRenderObject* master, int effectId, const vector3d& delta
             if (m_aniClips && m_aniClips->cFrame > 0) {
                 m_duration = m_aniClips->cFrame + 1;
                 m_tickCarryMs = 1000.0f / static_cast<float>(m_aniClips->nFPS);
+                if (effectId == kRagEffectSevereRainstorm) {
+                    // Stagger the looping copies over one STR cycle. The parent
+                    // plays the first copy and owns the rest for this unit's lifetime.
+                    constexpr int streamCount = 6;
+                    const float cycleMs = m_tickCarryMs * m_aniClips->cFrame;
+                    for (int stream = 1; stream < streamCount; ++stream) {
+                        auto component = std::make_unique<CRagEffect>();
+                        component->Init(master, -1, deltaPos);
+                        component->m_type = effectId;
+                        component->m_handler = Handler::EzStr;
+                        component->LoadEzEffect(strName.c_str());
+                        component->InitEZ2STRFrame();
+                        component->m_duration = m_duration;
+                        component->m_tickCarryMs = m_tickCarryMs;
+                        component->SetStartDelayMs(static_cast<u32>(cycleMs * stream / streamCount));
+                        m_componentEffects.push_back(std::move(component));
+                    }
+                }
             }
             const RagEffectCatalogEntry* catalog = FindRagEffectCatalogEntry(effectId);
             const bool hasMinimalVariant = g_session.m_isMinEffect && catalog && catalog->minStrName;
@@ -4819,6 +4866,19 @@ void CRagEffect::SetLooping(bool looping)
     if (looping) m_duration = 1000000;
     for (const auto& component : m_componentEffects) {
         component->SetLooping(looping);
+    }
+}
+
+void CRagEffect::LimitToSingleStrPlayback()
+{
+    if (m_handler == Handler::EzStr && m_aniClips) {
+        m_loop = false;
+        m_strPlaysRemaining = 1;
+        m_duration = GetStrFrameCount() + 1;
+        StopPresentationSoundLoop();
+    }
+    for (const auto& component : m_componentEffects) {
+        component->LimitToSingleStrPlayback();
     }
 }
 
@@ -4916,8 +4976,29 @@ void CRagEffect::SetStartDelayMs(u32 milliseconds)
     for (const auto& component : m_componentEffects) component->SetStartDelayMs(m_startDelayMs);
 }
 
+void CRagEffect::ScheduleStrImpact(int impactFrame, u32 impactDelayMs, u32 hitIntervalMs)
+{
+    const int frameCount = GetStrFrameCount();
+    if (m_handler != Handler::EzStr || !m_aniClips || m_aniClips->nFPS <= 0
+        || impactFrame <= 0 || impactFrame >= frameCount) return;
+
+    float frameMs = 1000.0f / static_cast<float>(m_aniClips->nFPS);
+    if (hitIntervalMs > 0) {
+        frameMs = (std::min)(frameMs, static_cast<float>(hitIntervalMs) / frameCount);
+    }
+    if (impactDelayMs > 0) {
+        frameMs = (std::min)(frameMs, static_cast<float>(impactDelayMs) / impactFrame);
+    }
+
+    m_strFrameIntervalMs = frameMs;
+    m_tickCarryMs = impactDelayMs == 0 ? (impactFrame + 1) * frameMs : frameMs;
+    const u32 travelMs = static_cast<u32>(std::ceil(impactFrame * frameMs));
+    SetStartDelayMs(impactDelayMs > travelMs ? impactDelayMs - travelMs : 0u);
+}
+
 void CRagEffect::SuppressPresentationSound()
 {
+    m_suppressPresentationSound = true;
     m_pendingPresentationSound.clear();
     m_replayPresentationSound.clear();
     StopPresentationSoundLoop();
@@ -5274,6 +5355,12 @@ bool CRagEffect::ResolveCullSphere(vector3d* outCenter, float* outRadius) const
     default:
         radius = 96.0f;
         break;
+    }
+
+    if (m_type == kRagEffectSevereRainstorm) {
+        const float cellSize = static_cast<float>(g_world.m_attr ? g_world.m_attr->m_zoom : 5);
+        center = m_cachedPos;
+        radius += kSevereRainstormHalfWidthInCells * cellSize * std::sqrt(2.0f);
     }
 
     if (m_hasTargetPos && m_handler != Handler::SonicWave && m_handler != Handler::SoulExchange
@@ -6532,10 +6619,12 @@ void CRagEffect::SpawnBeginCasting()
     }
 
     const vector3d base = ResolveBasePosition();
-    TryPlayEffectWaveAt(base, {
-        "effect\\EF_BeginSpell.wav",
-        "effect\\ef_beginspell.wav",
-    });
+    if (!m_suppressPresentationSound) {
+        TryPlayEffectWaveAt(base, {
+            "effect\\EF_BeginSpell.wav",
+            "effect\\ef_beginspell.wav",
+        });
+    }
 
     const auto launchCastingPrim = [&](CTexture* texture, COLORREF tintColor, float scale, bool saintCasting, int startDelay, float rotOffset) {
         if (CEffectPrim* prim = LaunchEffectPrim(PP_CASTINGRING4, vector3d{})) {
@@ -7200,7 +7289,7 @@ u8 CRagEffect::OnProcess()
         // skill damage packet time to supply it before starting the breath.
         if (!m_hasTargetPos && now - m_lastProcessTick < 250u) return 1;
         m_presentationStarted = true;
-        m_lastProcessTick = now;
+        if (m_strFrameIntervalMs == 0.0f) m_lastProcessTick = now;
     }
     const bool nativeBuff = m_handler == Handler::SpriteGlow || m_handler == Handler::CastCone
         || m_handler == Handler::DanceRays || m_handler == Handler::JumpKick;
@@ -7376,9 +7465,10 @@ u8 CRagEffect::OnProcess()
         || m_handler == Handler::JobLevelUp50;
     const int strFrameCount = frameDrivenStrHandler ? GetStrFrameCount() : 0;
 
-    const float frameMs = frameDrivenStrHandler && m_aniClips && m_aniClips->nFPS > 0
+    const float defaultFrameMs = frameDrivenStrHandler && m_aniClips && m_aniClips->nFPS > 0
         ? 1000.0f / static_cast<float>(m_aniClips->nFPS)
         : (m_handler == Handler::Sprite ? kActDelayUnitMs : kEffectTickMs);
+    const float frameMs = m_strFrameIntervalMs > 0.0f ? m_strFrameIntervalMs : defaultFrameMs;
     int steps = static_cast<int>(m_tickCarryMs / frameMs);
     const bool burstSensitiveHandler =
         m_handler == Handler::Portal
@@ -7424,6 +7514,9 @@ u8 CRagEffect::OnProcess()
         if (dispatchHandler) {
             switch (m_handler) {
             case Handler::EzStr:
+                if (m_type == kRagEffectSevereRainstorm && m_stateCnt == 0) {
+                    m_deltaPos = PickSevereRainstormOffset(m_cachedPos);
+                }
                 ProcessEZ2STR();
                 break;
             case Handler::GroundSurface:

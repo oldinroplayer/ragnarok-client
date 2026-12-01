@@ -216,6 +216,7 @@ public:
     bool IsDevotionLinkTo(const CGameActor* target) const;
     void SetDevotionTarget(u32 targetGid, u16 maxDistance);
     void SetLooping(bool looping);
+    void LimitToSingleStrPlayback();
     void SetFreezeStatusLoop();
     bool IsFreezeStatusLoop() const { return m_freezeStatusOwned; }
     bool IsSphereStatusEffect() const { return m_type >= kRagEffectSphereSlotFirst && m_type <= kRagEffectSphereSlotLast; }
@@ -227,6 +228,7 @@ public:
     void FollowCastingTarget(u32 targetGid) { m_castingTargetGid = targetGid; }
     // Scheduling offset, added to this effect's configured delay_ms.
     void SetStartDelayMs(u32 milliseconds);
+    void ScheduleStrImpact(int impactFrame, u32 impactDelayMs, u32 hitIntervalMs);
     void SuppressPresentationSound();
     void Cancel();
     void RefreshBloodsportMist();
@@ -258,6 +260,7 @@ private:
     u32 m_presentationTint = 0xFFFFFF;
     bool m_presentationGroundPlane = false;
     float m_presentationRotationSpeed = 0.0f;
+    float m_strFrameIntervalMs = 0.0f;
     int m_strPlaysRemaining = 1;
     int m_strFadeOutFrame = -1;
     int m_strFadeOutFrames = 0;
@@ -265,6 +268,7 @@ private:
     int m_presentationBottomOrder = 0;
     bool m_presentationDrawOverActors = false;
     float m_presentationBottomOffsetPx = 4.0f;
+    bool m_suppressPresentationSound = false;
     std::string m_pendingPresentationSound;
     std::string m_replayPresentationSound;
     std::string m_loopedPresentationSound;

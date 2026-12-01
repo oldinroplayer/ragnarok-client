@@ -31,6 +31,9 @@ inline constexpr int kDamageAudioPacketSize = 38;
 inline constexpr std::uint8_t kMeleeInstrumentElementFlag = 0x10;
 inline constexpr std::uint8_t kRangedMagicArrowElementFlag = 0x20;
 inline constexpr std::uint16_t kSpellFistAttackSkillId = 158;
+inline constexpr std::uint16_t kSkillIdSevereRainstorm = 2418;
+inline constexpr std::uint16_t kSkillIdSevereRainstormMelee = 2516;
+inline constexpr std::uint16_t kGreatEchoSkillId = 2426;
 inline constexpr char kArrowHitWave[] = "data\\wav\\_hit_arrow.wav";
 
 struct CombatWeaponInfo {
@@ -79,7 +82,7 @@ inline const char* CombatElementalAttackWave(int actorJob)
     }
 }
 
-inline const char* CombatWeaponWave(int weaponType, std::uint32_t randomValue)
+inline const char* CombatWeaponWave(int weaponType, std::uint32_t randomValue, std::uint16_t skillId = 0)
 {
     switch (weaponType) {
     case 0: { // Bare hands.
@@ -105,6 +108,7 @@ inline const char* CombatWeaponWave(int weaponType, std::uint32_t randomValue)
     case 23: return "data\\wav\\_attack_sword.wav";
     case 11: return "data\\wav\\attack_bow2.wav";
     case 13: {
+        if (skillId == kSkillIdSevereRainstorm || skillId == kSkillIdSevereRainstormMelee) return nullptr;
         static constexpr const char* waves[] = {
             "data\\wav\\effect\\sign_center.wav",
             "data\\wav\\effect\\sign_down.wav",
@@ -189,8 +193,10 @@ inline std::array<const char*, 3> CombatHitWaves(const CombatHitAudio& hit,
     std::uint32_t randomValue, std::uint16_t skillId = 0)
 {
     if (hit.waveOverride) return { hit.waveOverride, nullptr, nullptr };
+    // Great Echo has its own presentation and consumes no arrows.
+    if (skillId == kGreatEchoSkillId) return {};
     if (UsesRangedInstrumentSkillImpact(skillId, hit)) {
-        return { CombatWeaponWave(hit.weaponType, randomValue), kArrowHitWave, nullptr };
+        return { CombatWeaponWave(hit.weaponType, randomValue, skillId), kArrowHitWave, nullptr };
     }
     const int impactWeaponType = CombatImpactWeaponType(hit);
     const bool rangedArrowSkill = skillId != 0 && hit.player && hit.longRange && impactWeaponType == 11;
@@ -215,7 +221,7 @@ inline std::array<const char*, 3> CombatHitWaves(const CombatHitAudio& hit,
         };
         return { waves[randomValue % 3], hit.longRange ? "data\\wav\\attack_bow2.wav" : nullptr };
     }
-    const char* weaponWave = CombatWeaponWave(impactWeaponType, randomValue);
+    const char* weaponWave = CombatWeaponWave(impactWeaponType, randomValue, skillId);
     const char* neutralWave = CombatNeutralWeaponWave(hit, randomValue);
     // The book already uses the requested WAV. Play it once per hit.
     if (weaponWave && neutralWave && std::strcmp(weaponWave, neutralWave) == 0) neutralWave = nullptr;

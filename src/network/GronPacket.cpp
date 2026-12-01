@@ -325,6 +325,7 @@ void FillPacketSizeTable(PacketSizeTable& packetSizeTable)
     SetPacketSize(0x02D5, 2);
     SetPacketSize(0x029D, kVariablePacketSize);
     SetPacketSize(0x029E, 11);
+    SetPacketSize(0x02C1, kVariablePacketSize); // ZC_NPC_CHAT (colored chat and server notices)
     SetPacketSize(0x07F7, kVariablePacketSize);
     SetPacketSize(0x07F8, kVariablePacketSize);
     SetPacketSize(0x07F9, kVariablePacketSize);

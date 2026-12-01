@@ -38,6 +38,10 @@ constexpr int kStatusTypeSphere1 = 363; // EFST_SUMMON1
 constexpr int kStatusTypeSphere2 = 364; // EFST_SUMMON2
 constexpr int kStatusTypeSphere3 = 365; // EFST_SUMMON3
 constexpr int kStatusTypeSphere4 = 366; // EFST_SUMMON4
+constexpr u16 kSkillIdAcousticRythm = 307;
+constexpr u16 kSkillIdBattleDrums = 309;
+constexpr u16 kSkillIdImpressiveRiff = 320;
+constexpr u16 kSkillIdMagicStrings = 321;
 constexpr int kSkillIdSummonElementalSpheres = 2222;
 constexpr int kSkillIdSummonElemental = 2460;
 
@@ -122,6 +126,7 @@ constexpr int kGameActorCastingStateId = 8;
 constexpr int kGameActorCastingLoopStateId = 13;
 constexpr int kGameActorDanceStateId = 16;
 constexpr int kGameActorSingStateId = 17;
+constexpr int kGameActorInstrumentPerformanceStateId = 18;
 
 // Server opt1/body states.
 constexpr int kActorBodyStateStone = 1;
@@ -385,6 +390,8 @@ public:
     bool IsEnergyCoatStatusActive(u32 now) const;
     void SetMilleniumShieldsStatus(bool active, u32 remainingMs);
     bool IsMilleniumShieldsStatusActive(u32 now) const;
+    static int FindSongStatusIndex(int statusType);
+    void SetSongStatus(int songIndex, bool active, u32 remainingMs, bool showOnset);
     void SetElementalSphereCastLevel(int level);
     void SetSphereStatus(int sphereIndex, bool active, int element = 0);
     bool IsSphereStatusActive(int sphereIndex) const;
@@ -398,6 +405,13 @@ public:
     void DeleteTotalNumber(int kind, const CMsgEffect* keepEffect = nullptr);
     void ProcessSkillRechargeGageOverlay(int screenCenterX, int screenTopY);
     void DestroySkillRechargeGage();
+
+private:
+    struct SongStatusTiming {
+        u32 startTick = 0;
+        u32 durationMs = 0;
+    };
+    std::array<SongStatusTiming, 4> m_songStatuses{};
 };
 
 class CMsgEffect : public CGameObject {

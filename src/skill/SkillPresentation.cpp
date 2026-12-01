@@ -770,6 +770,7 @@ struct PresentationCatalog {
                 || !ReadBoolean(state, entry, "source_presentation", skill.sourcePresentation, error)
                 || !ReadBoolean(state, entry, "source_once_per_cast", skill.sourceOncePerCast, error)
                 || !ReadInteger(state, entry, "begin_effect_id", skill.beginEffectId, error)
+                || !ReadBoolean(state, entry, "begin_effect_overlay", skill.beginEffectOverlay, error)
                 || !ReadInteger(state, entry, "motion_type", skill.motionType, error)
                 || !ReadSkillMotionType(state, entry, "cast_motion_type", skill.castMotionType, error)
                 || !ReadSkillMotionType(state, entry, "skill_motion_type", skill.skillMotionType, error)

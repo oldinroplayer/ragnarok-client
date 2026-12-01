@@ -119,6 +119,23 @@ constexpr int kAttackStateId = kGameActorAttackStateId;
 constexpr int kDeathStateId = kGameActorDeathStateId;
 constexpr int kSecondAttackStateId = 9;
 constexpr int kHitReactionStateId = 4;
+constexpr u32 kInstrumentPerformanceDurationMs = 10'000;
+constexpr int kInstrumentPerformanceAction = 96;
+
+struct SongStatusEffect {
+    int statusType;
+    int skillId;
+    int effectId;
+};
+
+// The server reports its song buffs using these legacy EFST values.
+constexpr std::array<SongStatusEffect, 4> kSongStatusEffects{{
+    {80, kSkillIdBattleDrums, 50231},    // EFST_DRUMBATTLEFIELD
+    {78, kSkillIdAcousticRythm, 139},    // EFST_RICHMANKIM
+    {71, kSkillIdImpressiveRiff, 50229}, // EFST_ASSASSINCROSS
+    {72, kSkillIdMagicStrings, 50226},   // EFST_POEMBRAGI
+}};
+
 constexpr int kDeathAction = 64;
 constexpr int kNonPcDeathAction = 32;
 constexpr int kDeathMotion = 4;
@@ -134,6 +151,23 @@ constexpr float kItemBillboardDepthBias = 0.00015f;
 constexpr float kItemProjectNearPlane = 10.0f;
 constexpr float kItemProjectSubmitNearPlane = 80.0f;
 constexpr const char* kLegacyItemSpriteRoot = "data\\sprite\\\xBE\xC6\xC0\xCC\xC5\xDB\\";
+
+struct MotionFrameRange {
+    int first;
+    int count;
+};
+
+MotionFrameRange ResolveMotionFrameRange(const CGameActor* actor, int action, int motionCount)
+{
+    constexpr int firstPerformanceFrame = 1;
+    constexpr int performanceFrameCount = 3;
+    if (actor && actor->m_stateId == kGameActorInstrumentPerformanceStateId
+        && (action & ~7) == kInstrumentPerformanceAction
+        && motionCount >= firstPerformanceFrame + performanceFrameCount) {
+        return { firstPerformanceFrame, performanceFrameCount };
+    }
+    return { 0, motionCount };
+}
 
 bool ComputeBillboardMotionBounds(CSprRes* sprRes, const CMotion* motion,
     const CMotion* next, float fraction, const ActorBillboardAnimation& animation, RECT* bounds)
@@ -588,8 +622,8 @@ void PlayMotionWaveEvents(CRenderObject* object, CActRes* actRes, int action, in
         return;
     }
 
-    const int motionCount = actRes->GetMotionCount(action);
-    if (motionCount <= 0) {
+    const MotionFrameRange frames = ResolveMotionFrameRange(actor, action, actRes->GetMotionCount(action));
+    if (frames.count <= 0) {
         return;
     }
 
@@ -610,14 +644,12 @@ void PlayMotionWaveEvents(CRenderObject* object, CActRes* actRes, int action, in
     };
 
     if (newMotion > oldMotion) {
-        playRange(oldMotion + 1, newMotion);
+        playRange((std::max)(frames.first, oldMotion + 1), newMotion);
         return;
     }
 
-    if (oldMotion + 1 < motionCount) {
-        playRange(oldMotion + 1, motionCount - 1);
-    }
-    playRange(0, newMotion);
+    playRange(oldMotion + 1, frames.first + frames.count - 1);
+    playRange(frames.first, newMotion);
 }
 
 void ProcessRenderMotionWaveEvents(CRenderObject* object, CActRes* actRes, int action, int motion)
@@ -728,7 +760,10 @@ void ApplyQueuedHitReaction(CGameActor& actor, const WBA& hitInfo)
         [&actor](const CGameObject* object) {
             const auto* effect = dynamic_cast<const CRagEffect*>(object);
             return effect && effect->IsDevotionLinkTo(&actor);
-        })) return;
+        })) {
+        if (actor.m_stateId == kGameActorInstrumentPerformanceStateId) actor.SetState(0);
+        return;
+    }
 
     actor.SetState(kHitReactionStateId);
     if (actor.m_stateId == kHitReactionStateId && hitInfo.attackedMotionTime > 0) {
@@ -1957,8 +1992,9 @@ ActMotionSample ResolveActorRenderSample(const CGameActor& actor, CActRes* actRe
             }
         }
     }
+    const MotionFrameRange frames = ResolveMotionFrameRange(&actor, action, actRes->GetMotionCount(action));
     const auto sample = SampleActMotion(ResolveActorMotionProgress(actor, actRes, action),
-        actRes->GetMotionCount(action), durationMs, actor.m_motionType == 1);
+        frames.count, durationMs, actor.m_motionType == 1, frames.first);
     // State processing owns the discrete pose and its events. A clock boundary
     // crossed while composing must not combine unrelated frames.
     return sample.current == selectedMotion ? sample : ActMotionSample::Pose(selectedMotion);
@@ -4694,7 +4730,8 @@ void CRenderObject::ProcessMotion() {
         return;
     }
 
-    m_curMotion = ResolveMotionFrame(motionProgress, motionCount, false);
+    const MotionFrameRange frames = ResolveMotionFrameRange(actorForMotionWaveTracking, m_curAction, motionCount);
+    m_curMotion = frames.first + ResolveMotionFrame(motionProgress, frames.count, false);
     if (trackMotionWaveEventsInProcessMotion) {
         PlayMotionWaveEvents(this, actRes, m_curAction, previousMotion, m_curMotion);
         m_oldBaseAction = m_baseAction;
@@ -5180,6 +5217,40 @@ bool CGameActor::IsEnergyCoatStatusActive(u32 now) const
             || now - m_energyCoatStatusStartTick < m_energyCoatStatusDurationMs);
 }
 
+int CGameActor::FindSongStatusIndex(int statusType)
+{
+    for (size_t index = 0; index < kSongStatusEffects.size(); ++index) {
+        if (kSongStatusEffects[index].statusType == statusType) return static_cast<int>(index);
+    }
+    return -1;
+}
+
+void CGameActor::SetSongStatus(int songIndex, bool active, u32 remainingMs, bool showOnset)
+{
+    if (songIndex < 0 || songIndex >= static_cast<int>(m_songStatuses.size())) return;
+    SongStatusTiming& status = m_songStatuses[static_cast<size_t>(songIndex)];
+    if (!active || m_stateId == kDeathStateId) {
+        status = {};
+        return;
+    }
+
+    constexpr u32 untimed = 0xFFFFFFFFu; // Legacy packets and infinite timers wait for removal.
+    const u32 now = timeGetTime();
+    const bool wasActive = status.durationMs == untimed || now - status.startTick < status.durationMs;
+    status = {now, remainingMs == 0 ? untimed : remainingMs};
+    if (wasActive || !showOnset) return;
+
+    const SongStatusEffect& song = kSongStatusEffects[static_cast<size_t>(songIndex)];
+    // A successful cast starts the caster's own presentation before applying the buff.
+    if (m_stateId == kGameActorInstrumentPerformanceStateId && m_lastPresentedSkillId == song.skillId
+        && std::any_of(m_effectList.begin(), m_effectList.end(), [&song](const CRagEffect* effect) {
+            return effect && effect->GetEffectType() == song.effectId;
+        })) return;
+    if (CRagEffect* effect = LaunchEffect(song.effectId)) {
+        effect->LimitToSingleStrPlayback();
+    }
+}
+
 void CGameActor::SetElementalSphereCastLevel(int level)
 {
     if (level < 1 || level > 5 || level == m_elementalSphereCastLevel) return;
@@ -5452,6 +5523,13 @@ u8 CGameActor::ProcessState() {
         if (m_isMotionFinished && (m_skillMotionPoseDurationMs == 0
                 || timeGetTime() - m_stateStartTick >= static_cast<u32>(m_skillMotionPoseDurationMs))) {
             SetState(0);
+        }
+        break;
+    case kGameActorInstrumentPerformanceStateId:
+        if (timeGetTime() - m_stateStartTick >= kInstrumentPerformanceDurationMs) {
+            SetState(0);
+        } else {
+            ProcessMotion();
         }
         break;
     case kGameActorCastingStateId:
@@ -5745,6 +5823,14 @@ void CGameActor::SetState(int state) {
         m_attackMotion = -1.0f;
         SetAction(m_isPc != 0 ? 96 : 16, 3, 1);
         break;
+    case kGameActorInstrumentPerformanceStateId:
+        m_isMoving = 0;
+        m_path.Reset();
+        m_isCounter = 0;
+        m_isMotionFreezed = 0;
+        m_attackMotion = -1.0f;
+        SetAction(kInstrumentPerformanceAction, 3, 0);
+        break;
     case kGameActorPickupStateId:
         m_isMoving = 0;
         m_path.Reset();
@@ -5817,6 +5903,7 @@ void CGameActor::SetState(int state) {
         SetBloodsportStatus(false, 0);
         SetMilleniumShieldsStatus(false, 0);
         SetEnergyCoatStatus(false, 0);
+        m_songStatuses = {};
         for (int sphereIndex = 0; sphereIndex < static_cast<int>(m_sphereStatusActive.size()); ++sphereIndex) {
             SetSphereStatus(sphereIndex, false);
         }

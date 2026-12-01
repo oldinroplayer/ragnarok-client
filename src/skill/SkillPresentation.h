@@ -147,6 +147,7 @@ struct SkillPresentation {
     bool targetServerNotified = false;
     bool groundServerNotified = false;
     int beginEffectId = -1;
+    bool beginEffectOverlay = false;
     int motionType = 7;
     // Explicit stage motions bypass legacy motion substitutions. -1 uses motionType.
     // Motion 1 holds the skill invocation pose at either stage.
