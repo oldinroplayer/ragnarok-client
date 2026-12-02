@@ -262,6 +262,8 @@ public:
     CGameActor();
     virtual ~CGameActor();
 
+    void PlayEmotion(u8 emotionType);
+    void RenderEmotion(float screenX, float headTopY, u32 now);
     void SetChatBubbleText(const std::string& text, u32 untilTick);
     void ClearChatBubbleText();
     bool HasActiveChatBubble(u32 now) const;
@@ -306,7 +308,7 @@ public:
     UIMerchantShopTitle* m_merchantShopTitle;
     UIRechargeGage* m_skillRechargeGage = nullptr;
     u32 m_freezeEndTick, m_petEmotionStartTick, m_skillRechargeEndTick = 0, m_skillRechargeStartTick = 0;
-    int m_skillMotionPoseDurationMs = 0; // Successful-use invocation pose, timed from m_stateStartTick.
+    int m_skillMotionPoseDurationMs = 0; // Skill pose or performance, timed from m_stateStartTick.
     int m_chatWidth, m_chatHeight, m_nameWidth, m_xSize, m_ySize, m_headType;
     std::list<WBA> m_willBeAttackList, m_willBeAttackedList;
     int m_willBeDead, m_is99;
@@ -407,6 +409,11 @@ public:
     void DestroySkillRechargeGage();
 
 private:
+    int m_emotionAction = -1;
+    u32 m_emotionStartTick = 0;
+    int m_emotionMotionCount = 0;
+    double m_emotionFrameDurationMs = 0.0;
+
     struct SongStatusTiming {
         u32 startTick = 0;
         u32 durationMs = 0;

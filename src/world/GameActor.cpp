@@ -5525,13 +5525,16 @@ u8 CGameActor::ProcessState() {
             SetState(0);
         }
         break;
-    case kGameActorInstrumentPerformanceStateId:
-        if (timeGetTime() - m_stateStartTick >= kInstrumentPerformanceDurationMs) {
+    case kGameActorInstrumentPerformanceStateId: {
+        const u32 durationMs = m_skillMotionPoseDurationMs > 0
+            ? static_cast<u32>(m_skillMotionPoseDurationMs) : kInstrumentPerformanceDurationMs;
+        if (timeGetTime() - m_stateStartTick >= durationMs) {
             SetState(0);
         } else {
             ProcessMotion();
         }
         break;
+    }
     case kGameActorCastingStateId:
         m_isCounter = 0;
         m_isMotionFreezed = 0;

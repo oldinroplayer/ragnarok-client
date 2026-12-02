@@ -514,6 +514,10 @@ constexpr u16 kSkillIdShieldSlam = 947;
 constexpr u16 kSkillIdRapidSmiting = 480;
 constexpr u16 kSkillIdAutoGuard = 249;
 constexpr u16 kSkillIdMoonlightSonata = 312;
+constexpr u16 kSkillIdPaganParty = 313;
+constexpr u16 kSkillIdDeepSleepLullaby = 2422;
+constexpr int kPaganPartyPerformanceDurationMs = 8'000;
+constexpr int kDeepSleepLullabyPerformanceDurationMs = 2'000;
 constexpr u16 kSkillIdParry = 356;
 constexpr u16 kSkillIdSoulBurn = 375;
 constexpr u16 kSkillIdStasis = 894;
@@ -748,6 +752,21 @@ CGameActor* ResolveNotifyEffectActor(CGameMode& mode, u32 actorId)
     }
 
     return nullptr;
+}
+
+void HandleActorEmotion(CGameMode& mode, const PacketView& packet)
+{
+    if (!packet.data || packet.packetLength != 7) {
+        return;
+    }
+
+    const u32 gid = ReadLE32(packet.data + 2);
+    if (gid == 0) {
+        return;
+    }
+    if (CGameActor* actor = ResolveNotifyEffectActor(mode, gid)) {
+        actor->PlayEmotion(packet.data[6]);
+    }
 }
 
 void HandleNotifyEffect(CGameMode& mode, const PacketView& packet)
@@ -5357,7 +5376,7 @@ UseSkillPacketInfo ResolveUseSkillPacketInfo(u16 skillId)
     if (skillId == 24) { // AL_RUWACH
         info.launchUseSkill = false;
     }
-    if (skillId == 2422) { // WM_LULLABY_DEEPSLEEP / custom CL_DEEPSLEEPLULLABY
+    if (skillId == kSkillIdDeepSleepLullaby) {
         info.motionType = kGameActorSingStateId;
         info.beginEffectId = -1;
         info.targetEffectId = kRagEffectPerformanceNotes;
@@ -5564,9 +5583,17 @@ void StartSkillSourceAnimation(CGameActor* actor, const vector3d* targetPos, int
     actor->SendMsg(actor, 83, 0, 0, 0);
     const int durationMs = attackMotionMs > 0 ? attackMotionMs : kDefaultSkillMotionTime;
     if (actor->m_isPc != 0 && (skillId == kSkillIdAcousticRythm || skillId == kSkillIdBattleDrums
-            || skillId == kSkillIdMoonlightSonata || skillId == kSkillIdImpressiveRiff
-            || skillId == kSkillIdMagicStrings)) {
+            || skillId == kSkillIdMoonlightSonata || skillId == kSkillIdPaganParty
+            || skillId == kSkillIdImpressiveRiff || skillId == kSkillIdMagicStrings
+            || skillId == kSkillIdDeepSleepLullaby)) {
         actor->SetState(kGameActorInstrumentPerformanceStateId);
+        if (actor->m_stateId == kGameActorInstrumentPerformanceStateId) {
+            if (skillId == kSkillIdPaganParty) {
+                actor->m_skillMotionPoseDurationMs = kPaganPartyPerformanceDurationMs;
+            } else if (skillId == kSkillIdDeepSleepLullaby) {
+                actor->m_skillMotionPoseDurationMs = kDeepSleepLullabyPerformanceDurationMs;
+            }
+        }
         actor->ProcessMotion();
     } else if (packetInfo.useConfiguredMotion) {
         actor->PlaySkillMotion(packetInfo.motionType, durationMs, false);
@@ -5655,7 +5682,7 @@ void StartSkillSourceAnimation(CGameActor* actor, const vector3d* targetPos, int
                 targetActor ? targetActor->m_gid : 0,
                 skillId == 251 ? WorldProjectileVisual::Shield : WorldProjectileVisual::Spear, travelFrames,
                 (std::max)(0.0f, impactFrames - travelFrames), actor->m_gid);
-        } else if (skillId == 2413) {
+        } else if (skillId == kSkillIdMetallicSound && !presentation) {
             actor->LaunchEffect(kRagEffectMetallicSound, vector3d{}, 0.0f);
         } else if (skillId == 17 && targetActor && targetActor != actor) { // MG_FIREBALL
             if (CRagEffect* effect = actor->LaunchEffect(24, vector3d{}, 0.0f)) {
@@ -10575,7 +10602,7 @@ void RegisterDefaultGameModePacketHandlers(CGameModePacketRouter& router)
     router.Register(0x00BC, HandleStatusChangeAck);
     router.Register(0x00BD, HandleInitialStatusSummary);
     router.Register(0x00BE, HandleStatusPointCostUpdate);
-    router.Register(0x00C0, HandleIgnorePacket);
+    router.Register(0x00C0, HandleActorEmotion);
     router.Register(0x0101, HandlePartyOptionChanged);
     router.Register(0x013D, HandleRecovery);
     router.Register(0x013E, HandleSkillCastAck);

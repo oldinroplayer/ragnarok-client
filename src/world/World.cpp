@@ -6808,6 +6808,7 @@ void CWorld::RenderActors(const matrix& viewMatrix, float cameraLongitude)
     m_lastRenderStats.renderedBillboards = static_cast<u32>(renderEntries.size());
 
     const double billboardRenderStartMs = WorldNowMs();
+    const u32 now = timeGetTime();
     static u32 s_attachedActorRenderFrame = 0;
     ++s_attachedActorRenderFrame;
     for (const BillboardScreenEntry& entry : renderEntries) {
@@ -6831,7 +6832,9 @@ void CWorld::RenderActors(const matrix& viewMatrix, float cameraLongitude)
                 false,
                 s_attachedActorRenderFrame);
         }
-        RenderCachedBillboard(entry);
+        if (RenderCachedBillboard(entry)) {
+            entry.actor->RenderEmotion(entry.baseX, entry.top, now);
+        }
         if (entry.actor && entry.actor->m_cartEffect) {
             RenderAttachedActorEffectPass(*entry.actor->m_cartEffect,
                 const_cast<matrix*>(&viewMatrix),

@@ -260,6 +260,12 @@ private:
     u32 m_presentationTint = 0xFFFFFF;
     bool m_presentationGroundPlane = false;
     float m_presentationRotationSpeed = 0.0f;
+    int m_strTravelMs = 0;
+    int m_strTravelFrames = 0;
+    float m_strTravelArcHeight = 0.0f;
+    float m_strTravelYawDegrees = 0.0f;
+    float m_strTravelOffsetYPx = 0.0f;
+    vector3d m_strTravelOrigin{};
     float m_strFrameIntervalMs = 0.0f;
     int m_strPlaysRemaining = 1;
     int m_strFadeOutFrame = -1;

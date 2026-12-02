@@ -258,6 +258,11 @@ add_custom_command(TARGET open_midgard POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/assets/effects/paralyzing_dart_clock.str"
             "$<TARGET_FILE_DIR:open_midgard>/data/texture/effect/paralyzing_dart_clock.str"
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:open_midgard>/data/texture/effect/nipelheim/nipelheim"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/assets/effects/nipelheim_glow.str"
+            "$<TARGET_FILE_DIR:open_midgard>/data/texture/effect/nipelheim/nipelheim/nipelheim_glow.str"
     VERBATIM
 )
 
@@ -285,6 +290,10 @@ if(RO_ENABLE_DEV_DEPLOY)
         COMMAND ${CMAKE_COMMAND}
                 "-DRO_SRC=${CMAKE_SOURCE_DIR}/assets/effects/paralyzing_dart_clock.str"
                 "-DRO_DST=${RO_DEV_DEPLOY_DIR}/data/texture/effect/paralyzing_dart_clock.str"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BestEffortCopy.cmake"
+        COMMAND ${CMAKE_COMMAND}
+                "-DRO_SRC=${CMAKE_SOURCE_DIR}/assets/effects/nipelheim_glow.str"
+                "-DRO_DST=${RO_DEV_DEPLOY_DIR}/data/texture/effect/nipelheim/nipelheim/nipelheim_glow.str"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BestEffortCopy.cmake"
         VERBATIM
     )

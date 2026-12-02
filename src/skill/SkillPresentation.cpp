@@ -551,6 +551,36 @@ bool ReadEffect(lua_State* state, int table, SkillEffectPresentation& effect, st
     if (hasRotationSpeed && !ReadNumber(state, table, "rotation_speed", effect.rotationSpeed, -100.0f, 100.0f, error)) {
         return false;
     }
+    if (!ReadInteger(state, table, "travel_ms", effect.strTravelMs, error)
+        || !ReadInteger(state, table, "travel_frames", effect.strTravelFrames, error)) return false;
+    if (effect.strTravelMs < 0 || effect.strTravelMs > 5000
+        || (effect.strTravelMs > 0 && (effect.loop || effect.playCount > 1 || !effect.additionalStrPaths.empty()))) {
+        error = "STR travel_ms must be between 0 and 5000 and use a single playback of one clip";
+        return false;
+    }
+    if (effect.strTravelFrames < 0) {
+        error = "expected a nonnegative travel_frames";
+        return false;
+    }
+    lua_getfield(state, table, "travel_arc_height");
+    const bool hasTravelArc = !lua_isnil(state, -1);
+    lua_pop(state, 1);
+    lua_getfield(state, table, "travel_yaw_degrees");
+    const bool hasTravelYaw = !lua_isnil(state, -1);
+    lua_pop(state, 1);
+    lua_getfield(state, table, "travel_offset_y_px");
+    const bool hasTravelOffsetY = !lua_isnil(state, -1);
+    lua_pop(state, 1);
+    if (effect.strTravelMs == 0 && (effect.strTravelFrames > 0 || hasTravelArc || hasTravelYaw || hasTravelOffsetY)) {
+        error = "STR travel options require a positive travel_ms";
+        return false;
+    }
+    if (hasTravelArc && !ReadNumber(state, table, "travel_arc_height",
+            effect.strTravelArcHeight, 0.0f, 100.0f, error)) return false;
+    if (hasTravelYaw && !ReadNumber(state, table, "travel_yaw_degrees",
+            effect.strTravelYawDegrees, -180.0f, 180.0f, error)) return false;
+    if (hasTravelOffsetY && !ReadNumber(state, table, "travel_offset_y_px",
+            effect.strTravelOffsetYPx, -10000.0f, 10000.0f, error)) return false;
     lua_getfield(state, table, "variants");
     if (lua_isnil(state, -1)) {
         lua_pop(state, 1);

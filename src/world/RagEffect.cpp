@@ -35,6 +35,21 @@ constexpr float kPi = 3.14159265f;
 constexpr float kEffectTickMs = 24.0f;
 constexpr float kEffectPixelRatioScale = 0.14285715f;
 constexpr float kEffectSpriteDepthBias = 0.0002f;
+constexpr char kEmotionActPath[] = "data\\sprite\\\300\314\306\321\306\256\\emotion.act";
+constexpr char kEmotionSprPath[] = "data\\sprite\\\300\314\306\321\306\256\\emotion.spr";
+// ZC_EMOTION types map to ACT actions through the asset's EmotionList.lub.
+// ET_CHAT_PROHIBIT (34) has no action in emotion.act.
+constexpr int kEmotionActions[] = {
+     0,  1,  2,  3,  5,  6,  7,  8,  9, 10,
+    12, 11, 13, 14,  4, 15, 16, 17, 18, 19,
+    20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
+    30, 31, 32, 33, -1, 34, 35, 36, 37, 38,
+    39, 40, 41, 42, 43, 44, 45, 46, 47, 48,
+    49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+    59, 60, 61, 62, 63, 64, 65, 66, 67, 68,
+    69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
+    79, 86, 87, 88, 89, 90, 91, 92,
+};
 constexpr u32 kRecoverySparkleDurationMs = 500;
 constexpr u32 kRecoverySparkleStaggerMs = 10;
 constexpr u32 kSpriteFlashDurationMs = 240;
@@ -2911,6 +2926,63 @@ bool UpdateFreeParticlePrimitive(CEffectPrim* prim, bool applyGravity, bool spli
 
 } // namespace
 
+void CGameActor::PlayEmotion(u8 emotionType)
+{
+    if (emotionType >= std::size(kEmotionActions)) {
+        return;
+    }
+
+    const int action = kEmotionActions[emotionType];
+    if (action < 0) {
+        return;
+    }
+
+    const u32 now = timeGetTime();
+    // Periodic packets such as Confusion can arrive before the animation ends.
+    if (action == m_emotionAction
+        && now - m_emotionStartTick < m_emotionMotionCount * m_emotionFrameDurationMs) {
+        return;
+    }
+
+    const CActRes* act = g_resMgr.GetAs<CActRes>(kEmotionActPath);
+    const int motionCount = act ? act->GetMotionCount(action) : 0;
+    if (motionCount == 0) {
+        return;
+    }
+
+    m_emotionAction = action;
+    m_emotionStartTick = now;
+    m_emotionMotionCount = motionCount;
+    m_emotionFrameDurationMs = static_cast<double>(act->GetDelay(action)) * kActDelayUnitMs;
+}
+
+void CGameActor::RenderEmotion(float screenX, float headTopY, u32 now)
+{
+    if (m_emotionAction < 0) {
+        return;
+    }
+
+    const double motion = (now - m_emotionStartTick) / m_emotionFrameDurationMs;
+    if (motion >= m_emotionMotionCount) {
+        m_emotionAction = -1;
+        return;
+    }
+
+    const BakedEffectSpriteFrame* frame = GetBakedEffectSpriteFrame(
+        kEmotionActPath, kEmotionSprPath, m_emotionAction, static_cast<int>(motion));
+    if (!frame) {
+        return;
+    }
+
+    constexpr float kEmotionHeadOffsetPx = 12.0f;
+    constexpr float kEmotionOverlaySortKey = 0.97f;
+    const tlvertex3d anchor{ screenX, headTopY - kEmotionHeadOffsetPx, 0.0f, 1.0f,
+        0xFFFFFFFFu, 0xFF000000u, 0.0f, 0.0f };
+    SubmitScreenQuadPivot(anchor, frame->texture, frame->pivotX, frame->pivotY,
+        static_cast<float>(frame->width), static_cast<float>(frame->height), 0.0f,
+        0xFFFFFFFFu, D3DBLEND_INVSRCALPHA, kEmotionOverlaySortKey, 1 | 8);
+}
+
 bool RenderSpearProjectile(const tlvertex3d& anchor, float directionX, float directionY, float alpha)
 {
     // CP949: data\sprite\이펙트\창. Action 4 leaves the downward-pointing spear unrotated.
@@ -4188,7 +4260,7 @@ void CRagEffect::RenderAniClip(int layerIndex, const KAC_LAYER& layer, const KAC
     }
     for (int index = 0; index < 4; ++index) {
         const float localX = xs[index] * c - ys[index] * s + xform.x - 320.0f;
-        const float localY = ys[index] * c + xs[index] * s + xform.y - 320.0f;
+        const float localY = ys[index] * c + xs[index] * s + xform.y - 320.0f + m_strTravelOffsetYPx;
         float rotatedX = localX * pixelRatio;
         float rotatedY = localY * pixelRatio;
         if (direction) {
@@ -4253,6 +4325,11 @@ void CRagEffect::Init(CRenderObject* master, int effectId, const vector3d& delta
     m_presentationTint = 0xFFFFFF;
     m_presentationGroundPlane = false;
     m_presentationRotationSpeed = 0.0f;
+    m_strTravelMs = 0;
+    m_strTravelFrames = 0;
+    m_strTravelArcHeight = 0.0f;
+    m_strTravelYawDegrees = 0.0f;
+    m_strTravelOffsetYPx = 0.0f;
     m_strFrameIntervalMs = 0.0f;
     m_strPlaysRemaining = 1;
     m_strFadeOutFrame = -1;
@@ -4426,7 +4503,14 @@ void CRagEffect::Init(CRenderObject* master, int effectId, const vector3d& delta
         InitEZ2STRFrame();
         if (m_aniClips && m_aniClips->cFrame > 0 && m_aniClips->nFPS > 0) {
             m_handler = Handler::EzStr;
-            m_duration = GetStrFrameCount() + 1;
+            const int frameCount = GetStrFrameCount();
+            m_strTravelMs = presentation->strTravelMs;
+            m_strTravelFrames = presentation->strTravelFrames > 0
+                ? (std::min)(frameCount, presentation->strTravelFrames) : frameCount;
+            m_strTravelArcHeight = presentation->strTravelArcHeight;
+            m_strTravelYawDegrees = presentation->strTravelYawDegrees;
+            m_strTravelOffsetYPx = presentation->strTravelOffsetYPx;
+            m_duration = frameCount + 1;
             m_tickCarryMs = 1000.0f / static_cast<float>(m_aniClips->nFPS);
             m_pendingPresentationSound = variant.wavPath;
             if (presentation->replayWav) m_replayPresentationSound = m_pendingPresentationSound;
@@ -5208,6 +5292,13 @@ CAbleToMakeEffect* CRagEffect::ResolveCurrentEffectOwner() const
 
 vector3d CRagEffect::ResolveBasePosition() const
 {
+    if (m_strTravelMs > 0 && m_presentationStarted) {
+        const float progress = (std::min)(1.0f,
+            static_cast<float>(timeGetTime() - m_presentationStartTick) / m_strTravelMs);
+        vector3d position = AddVec3(ScaleVec3(m_strTravelOrigin, 1.0f - progress), ScaleVec3(m_targetPos, progress));
+        position.y -= 4.0f * m_strTravelArcHeight * progress * (1.0f - progress);
+        return position;
+    }
     if (m_castingTargetGid != 0) {
         if (CRenderObject* target = ResolveActorByGid(m_castingTargetGid)) {
             return AddVec3(target->m_pos, m_deltaPos);
@@ -5363,7 +5454,7 @@ bool CRagEffect::ResolveCullSphere(vector3d* outCenter, float* outRadius) const
         radius += kSevereRainstormHalfWidthInCells * cellSize * std::sqrt(2.0f);
     }
 
-    if (m_hasTargetPos && m_handler != Handler::SonicWave && m_handler != Handler::SoulExchange
+    if (m_hasTargetPos && m_strTravelMs == 0 && m_handler != Handler::SonicWave && m_handler != Handler::SoulExchange
         && m_handler != Handler::FlameBreath) {
         center.x = (base.x + m_targetPos.x) * 0.5f;
         center.y = (base.y + m_targetPos.y) * 0.5f;
@@ -7283,6 +7374,22 @@ u8 CRagEffect::OnProcess()
         m_lastProcessTick += m_startDelayMs;
         m_startDelayMs = 0;
     }
+    if (m_strTravelMs > 0 && !m_presentationStarted) {
+        if (!m_hasTargetPos) return 0;
+        // Capture the caster's position at release, after the stagger delay.
+        m_strTravelOrigin = ResolveBasePosition();
+        if (m_strTravelYawDegrees != 0.0f) {
+            const float yaw = m_strTravelYawDegrees * (kPi / 180.0f);
+            const float sinYaw = std::sin(yaw);
+            const float cosYaw = std::cos(yaw);
+            const float dx = m_targetPos.x - m_strTravelOrigin.x;
+            const float dz = m_targetPos.z - m_strTravelOrigin.z;
+            m_targetPos.x = m_strTravelOrigin.x + dx * cosYaw - dz * sinYaw;
+            m_targetPos.z = m_strTravelOrigin.z + dx * sinYaw + dz * cosYaw;
+        }
+        m_presentationStartTick = timeGetTime();
+        m_presentationStarted = true;
+    }
     if (m_directionalPresentation && !m_presentationStarted) {
         const u32 now = timeGetTime();
         // A standalone server effect contains no target. Give the following
@@ -7407,6 +7514,13 @@ u8 CRagEffect::OnProcess()
         return recoveryElapsedMs < durationMs ? 1 : 0;
     }
     const u32 now = timeGetTime();
+    if (m_strTravelMs > 0) {
+        const u32 elapsedMs = now - m_presentationStartTick;
+        if (elapsedMs >= static_cast<u32>(m_strTravelMs)) return 0;
+        m_stateCnt = static_cast<int>(static_cast<std::int64_t>(elapsedMs) * m_strTravelFrames / m_strTravelMs);
+        ProcessEZ2STR();
+        return 1;
+    }
     if (m_handler == Handler::GrandCross) {
         m_stateCnt = static_cast<int>((now - m_presentationStartTick) / kEffectTickMs);
         return now - m_presentationStartTick < kGrandCrossDurationMs ? 1 : 0;
@@ -7666,7 +7780,8 @@ void CRagEffect::SendMsg(CGameObject*, int msg, msgparam_t par1, msgparam_t, msg
             m_hasTargetPos = true;
             return;
         }
-        if ((m_handler == Handler::SonicWave || m_handler == Handler::SoulExchange || m_handler == Handler::FlameBreath)
+        if ((m_strTravelMs > 0 || m_handler == Handler::SonicWave || m_handler == Handler::SoulExchange
+                || m_handler == Handler::FlameBreath)
             && par1 != 0 && !m_presentationStarted) {
             m_targetPos = *reinterpret_cast<const vector3d*>(par1);
             m_hasTargetPos = true;

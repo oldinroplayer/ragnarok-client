@@ -31,6 +31,9 @@ inline constexpr int kDamageAudioPacketSize = 38;
 inline constexpr std::uint8_t kMeleeInstrumentElementFlag = 0x10;
 inline constexpr std::uint8_t kRangedMagicArrowElementFlag = 0x20;
 inline constexpr std::uint16_t kSpellFistAttackSkillId = 158;
+inline constexpr std::uint16_t kSkillIdMetallicFury = 864;
+inline constexpr std::uint16_t kSkillIdMetallicSound = 2413;
+inline constexpr std::uint16_t kSkillIdReverberation = 2414;
 inline constexpr std::uint16_t kSkillIdSevereRainstorm = 2418;
 inline constexpr std::uint16_t kSkillIdSevereRainstormMelee = 2516;
 inline constexpr std::uint16_t kGreatEchoSkillId = 2426;
@@ -108,7 +111,9 @@ inline const char* CombatWeaponWave(int weaponType, std::uint32_t randomValue, s
     case 23: return "data\\wav\\_attack_sword.wav";
     case 11: return "data\\wav\\attack_bow2.wav";
     case 13: {
-        if (skillId == kSkillIdSevereRainstorm || skillId == kSkillIdSevereRainstormMelee) return nullptr;
+        if (skillId == kSkillIdMetallicFury || skillId == kSkillIdMetallicSound
+            || skillId == kSkillIdReverberation || skillId == kSkillIdSevereRainstorm
+            || skillId == kSkillIdSevereRainstormMelee) return nullptr;
         static constexpr const char* waves[] = {
             "data\\wav\\effect\\sign_center.wav",
             "data\\wav\\effect\\sign_down.wav",

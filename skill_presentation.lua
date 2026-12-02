@@ -39,6 +39,10 @@
 -- replay_wav = true repeats an STR's WAV on each additional play_count playback.
 -- ignore_server_wav = true ignores server sound packets for that effect's WAV.
 -- additional_strs adds simultaneous STR layers with the same attachment, styling, and lifetime.
+-- On a source STR, travel_ms fits one playback to the flight to the target.
+-- travel_arc_height is the peak rise in world units, and delay_ms staggers launches.
+-- travel_yaw_degrees turns the flight horizontally away from the caster-to-target line.
+-- travel_frames limits playback to the first frames. travel_offset_y_px shifts the art down in authored pixels.
 
 -- Ground casting circles share their geometry and timing; color is an optional 0xRRGGBB tint.
 local function ground_casting_circle(color)
@@ -99,6 +103,37 @@ local function frenzy_shot_effect(effect_id, tint, play_count)
     }
 end
 
+local function metallic_fury_note(effect_id, delay_ms, travel_yaw_degrees, travel_arc_height, rotation_speed)
+    return {
+        effect_id = effect_id,
+        str = [[data\texture\effect\mysticsymphony\mysticsymphony_note\mysticsymphony_note.str]],
+        saturation_percent = 0,
+        tint = 0xA6D0A3,
+        delay_ms = delay_ms,
+        travel_ms = 640,
+        travel_frames = 12, -- The note starts fading after frame 11.
+        travel_offset_y_px = 65, -- Lower the authored note from head to torso height.
+        travel_arc_height = travel_arc_height,
+        travel_yaw_degrees = travel_yaw_degrees,
+        rotation_speed = rotation_speed,
+    }
+end
+
+local function metallic_sound_note(effect_id, delay_ms, travel_arc_height, rotation_speed)
+    return {
+        effect_id = effect_id,
+        str = [[data\texture\effect\mysticsymphony\mysticsymphony_note\mysticsymphony_note.str]],
+        saturation_percent = 0,
+        tint = 0xA6D0A3,
+        delay_ms = delay_ms,
+        travel_ms = 640,
+        travel_frames = 12, -- The note starts fading after frame 11.
+        travel_offset_y_px = 65, -- Lower the authored note from head to torso height.
+        travel_arc_height = travel_arc_height,
+        rotation_speed = rotation_speed,
+    }
+end
+
 local elemental_summon_tints = {
     [2] = 0x007BA7, -- Ventus: cerulean. Tera (level 1) keeps the authored colors.
     [3] = 0x4080FF, -- Aqua: blue.
@@ -148,6 +183,18 @@ return {
     -- play_count (default 1), interval_ms, and delay_ms control sound-only playback.
     -- ignore_server_wav = true prevents matching server sound packets from adding copies.
     sounds = {
+        [864] = { -- SK_CL_METALLICFURY
+            wav = [[data\wav\effect\mfury.wav]],
+            trigger = "damage",
+        },
+        [2413] = { -- SK_BA_METALLICSOUND
+            wav = [[data\wav\metalic.wav]],
+            trigger = "damage",
+        },
+        [2422] = { -- SK_CL_DEEPSLEEPLULLABY
+            wav = [[data\wav\effect\]] .. "\190\200\189\196\192\199\192\218\192\229\176\161.wav",
+            trigger = "no_damage",
+        },
         [906] = { -- SK_SA_ICICLE
             wav = [[data\wav\effect\ef_frostdiver2.wav]],
             trigger = "damage",
@@ -2803,6 +2850,26 @@ return {
                 },
             },
         },
+        [313] = { -- SK_CL_PAGANPARTY
+            name = "Pagan Party",
+            motion_type = 16,
+            source_once_per_cast = true,
+            source = {
+                {
+                    effect_id = 50243,
+                    str = [[data\texture\effect\mysticsymphony\mysticsymphony\mysticsymphony.str]],
+                    wav = [[data\wav\effect\]] .. "\186\210\187\231\189\197.wav",
+                    play_count = 5,
+                    screen_offset_y_px = -40,
+                },
+                {
+                    effect_id = 50244,
+                    str = [[data\texture\effect\mysticsymphony\mysticsymphony_cast\mysticsymphony_cast.str]],
+                    bottom_effect = true,
+                    play_count = 7,
+                },
+            },
+        },
         [320] = { -- SK_BA_IMPRESSIVERIFF
             name = "Impressive Riff",
             motion_type = 17,
@@ -2883,6 +2950,97 @@ return {
                 },
             },
         },
+        [864] = { -- SK_CL_METALLICFURY
+            name = "Metallic Fury",
+            source = {
+                {
+                    effect_id = 50255,
+                    str = [[data\texture\effect\new_soundofdestruction\new_soundofdestruction_cast\new_soundofdestruction_cast.str]],
+                    saturation_percent = 0,
+                    tint = 0xA6D0A3,
+                },
+                metallic_fury_note(50250,   0,   0, 2.0,  0.45),
+                metallic_fury_note(50251,  55,  -4, 3.5, -0.50),
+                metallic_fury_note(50264,  55,   4, 3.5,  0.50),
+                metallic_fury_note(50252, 110,  -8, 5.0,  0.60),
+                metallic_fury_note(50265, 110,   8, 5.0, -0.60),
+                metallic_fury_note(50253, 165, -12, 2.5, -0.40),
+                metallic_fury_note(50266, 165,  12, 2.5,  0.40),
+                metallic_fury_note(50254, 220, -16, 4.0,  0.50),
+                metallic_fury_note(50267, 220,  16, 4.0, -0.50),
+                metallic_fury_note(50269, 275, -20, 4.5, -0.55),
+                metallic_fury_note(50270, 275,  20, 4.5,  0.55),
+                metallic_fury_note(50271, 330, -24, 5.5,  0.65),
+                metallic_fury_note(50272, 330,  24, 5.5, -0.65),
+                metallic_fury_note(50273, 385, -28, 6.5, -0.70),
+                metallic_fury_note(50274, 385,  28, 6.5,  0.70),
+            },
+            target = {
+                {
+                    effect_id = 50007,
+                    str = [[data\texture\effect\new_reverberation\new_reverberation_hit\new_reverberation_hit.str]],
+                    play_count = 3,
+                    saturation_percent = 0,
+                    tint = 0xA6D0A3,
+                },
+                {
+                    effect_id = 50249,
+                    str = [[data\texture\effect\4ig_judge\judge_cast\judge_cast.str]],
+                    saturation_percent = 0,
+                    tint = 0xA6D0A3,
+                },
+            },
+        },
+        [2413] = { -- SK_BA_METALLICSOUND
+            name = "Metallic Sound",
+            source = {
+                {
+                    effect_id = 50256,
+                    str = [[data\texture\effect\new_soundofdestruction\new_soundofdestruction_cast\new_soundofdestruction_cast.str]],
+                    saturation_percent = 0,
+                    tint = 0xA6D0A3,
+                },
+                metallic_sound_note(50257,   0, 2.0,  0.45),
+                metallic_sound_note(50258,  95, 3.5, -0.50),
+                metallic_sound_note(50259, 190, 5.0,  0.60),
+                metallic_sound_note(50260, 285, 2.5, -0.40),
+                metallic_sound_note(50261, 380, 4.0,  0.50),
+            },
+            target = {
+                {
+                    effect_id = 50262,
+                    str = [[data\texture\effect\new_metalicsound\new_metalicsound_hit\new_metalicsound_hit.str]],
+                    play_count = 2,
+                    saturation_percent = 0,
+                    tint = 0xA6D0A3,
+                },
+                {
+                    effect_id = 50263,
+                    str = [[data\texture\effect\new_metalicsound\new_metalicsound\new_metalicsound.str]],
+                    saturation_percent = 0,
+                    tint = 0xA6D0A3,
+                },
+            },
+        },
+        [2383] = { -- SK_CL_ALLSTAR
+            name = "All Star",
+            cast_motion_type = 1,
+            casting = {
+                { effect_id = 50235 },
+            },
+            target = {
+                {
+                    effect_id = 50241,
+                    str = [[data\texture\effect\climax\climax_cast_loop\climax_cast_loop.str]],
+                    saturation_percent = 0,
+                    tint = 0x80C0FF,
+                },
+                {
+                    effect_id = 50242,
+                    str = [[data\texture\effect\climax\climax_light\climax_light.str]],
+                },
+            },
+        },
         [53] = { -- SK_BA_TWILIGHTCHORD
             name = "Twilight Chord",
             cast_motion_type = 1,
@@ -2899,7 +3057,7 @@ return {
             target = {
                 {
                     effect_id = 50240,
-                    str = [[data\texture\effect\nipelheim\nipelheim\nipelheim.str]],
+                    str = [[data\texture\effect\nipelheim\nipelheim\nipelheim_glow.str]],
                     saturation_percent = 0,
                     tint = 0x80C0FF,
                 },
@@ -2989,6 +3147,34 @@ return {
                 needle_stinger_effect(50194, 0x4080FF, [[data\wav\attack_bow.wav]]),
             },
         },
+        [2414] = { -- SK_BA_REVERBERATION
+            name = "Reverberation",
+            source = {
+                {
+                    effect_id = 50268,
+                    str = [[data\texture\effect\new_soundofdestruction\new_soundofdestruction_cast\new_soundofdestruction_cast.str]],
+                    saturation_percent = 0,
+                    tint = 0xA6D0A3,
+                },
+            },
+            ground = {
+                {
+                    effect_id = 50245,
+                    str = [[data\texture\effect\new_reverberation\new_reverberation_hit\new_reverberation_hit.str]],
+                    saturation_percent = 0,
+                    tint = 0xA6D0A3,
+                    play_count = 2,
+                },
+                {
+                    effect_id = 50247,
+                    str = [[data\texture\effect\new_soundofdestruction\new_soundofdestruction_cast_bottom\new_soundofdestruction_cast_bottom.str]],
+                    saturation_percent = 0,
+                    tint = 0xA6D0A3,
+                    play_count = 1,
+                    bottom_effect = true,
+                },
+            },
+        },
         [2418] = { -- SK_CL_SEVERERAINSTORM
             name = "Severe Rainstorm",
             motion_type = 1,
@@ -2998,6 +3184,33 @@ return {
             source_server_notified = true, -- The ground-skill packet handler launches the caster effect.
             source = {
                 { effect_id = 50224 },
+            },
+        },
+        [2422] = { -- SK_CL_DEEPSLEEPLULLABY
+            name = "Deep Sleep Lullaby",
+            motion_type = 17,
+            source = {
+                {
+                    effect_id = 50275,
+                    str = [[data\texture\effect\new_soundofdestruction\new_soundofdestruction_cast_bottom\new_soundofdestruction_cast_bottom.str]],
+                    bottom_effect = true,
+                    saturation_percent = 0,
+                    tint = 0xA6D0A3,
+                },
+                {
+                    effect_id = 50276,
+                    str = [[data\texture\effect\soundblend\soundblend_cast\soundblend_cast.str]],
+                    saturation_percent = 0,
+                    tint = 0xA6D0A3,
+                },
+            },
+            target = {
+                {
+                    effect_id = 50008,
+                    str = [[data\texture\effect\sleep.str]],
+                    saturation_percent = 0,
+                    tint = 0xA6D0A3,
+                },
             },
         },
         [2236] = { -- SK_RG_QUICKSHOT
@@ -3132,7 +3345,12 @@ return {
     -- Effect IDs also configure recovery boosts: 331 = HP, 332 = SP.
     -- These are triggered by recovery packets, independently of skills[4]/skills[9].
     effects = {
-        [50235] = { -- Twilight Chord and All Night Long cast start.
+        [50248] = { -- Reverberation caster effect.
+            str = [[data\texture\effect\new_fatal_menace\new_fatal_menace_cast\new_fatal_menace_cast.str]],
+            saturation_percent = 0,
+            tint = 0xA6D0A3,
+        },
+        [50235] = { -- Shared blue casting effect.
             str = [[data\texture\effect\new_fatal_menace\new_fatal_menace\new_fatal_menace.str]],
             wav = [[data\wav\effect\ef_beginspell.wav]],
             screen_offset_y_px = 40,
@@ -3453,6 +3671,10 @@ return {
             str = [[data\texture\effect\new_vigor\new_vigor_cast\new_vigor_cast.str]],
             saturation_percent = 0,
             tint = 0xFF80C0,
+        },
+        [1407] = {
+            str = [[data\texture\effect\new_cannon_spear\new_cannon_spear_11_clock\new_cannon_spear_11_clock.str]],
+            screen_offset_y_px = -60,
         },
         [1032] = { -- EF_MAXPAIN: brief orange guard barrier; there is no authored STR.
             renderer = "guard_sphere",

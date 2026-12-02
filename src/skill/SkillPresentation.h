@@ -122,6 +122,11 @@ struct SkillEffectPresentation {
     std::map<int, int> skillLevelTints;
     bool groundPlane = false; // Project STR coordinates onto the world XZ plane.
     float rotationSpeed = 0.0f; // Additional STR rotation, in radians per second.
+    int strTravelMs = 0; // Fit one STR playback to the source-to-target flight.
+    int strTravelFrames = 0; // Zero uses all available frames.
+    float strTravelArcHeight = 0.0f; // Rise above the flight path in world units.
+    float strTravelYawDegrees = 0.0f; // Horizontal angle from the target direction.
+    float strTravelOffsetYPx = 0.0f; // Shift the artwork vertically in authored pixels.
     bool loop = false;
     int playCount = 1; // Total STR playbacks, including the first.
     int fadeOutFrame = -1;
