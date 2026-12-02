@@ -91,6 +91,7 @@ constexpr u16 kSkillIdElementalRockTomb = 915;
 constexpr u16 kSkillIdElementalHydroPump = 916;
 constexpr u16 kSkillIdElementalWindSlash = 8434;
 constexpr u16 kSkillIdElementalEarthSpike = 8439;
+constexpr u16 kSkillIdFalconry = 919;
 constexpr u16 kSkillIdBookRead = 5078;
 
 PendingDisconnectAction g_pendingDisconnectAction = PendingDisconnectAction::None;
@@ -520,6 +521,9 @@ constexpr int kPaganPartyPerformanceDurationMs = 8'000;
 constexpr int kDeepSleepLullabyPerformanceDurationMs = 2'000;
 constexpr u16 kSkillIdParry = 356;
 constexpr u16 kSkillIdSoulBurn = 375;
+constexpr u16 kSkillIdFalconBlitzBeat = 129;
+constexpr u16 kSkillIdFalconAssaultAttack = 381;
+constexpr u16 kSkillIdWindRacer = 383;
 constexpr u16 kSkillIdStasis = 894;
 constexpr u16 kSkillIdTetraVortexFire = 895;
 constexpr u16 kSkillIdTetraVortexEarth = 927;
@@ -931,7 +935,7 @@ void HandleSkillCastCancel(CGameMode& mode, const PacketView& packet)
     }
 
     ClearAttachedSkillEffects(actor);
-    actor->m_elementalControlPresentationTick = 0;
+    actor->m_localCastCompletionSkillId = 0;
     actor->m_spellFistCastSkillId = 0;
     actor->m_spellFistEffectUntilTick = 0;
     actor->m_vigorEffectSuppressUntilTick = 0;
@@ -5010,8 +5014,10 @@ void HandleSkillFailAck(CGameMode& mode, const PacketView& packet)
 
     const u16 skillId = ReadLE16(packet.data + 2);
     if (skillId == kSkillIdSummonElementalSpheres) g_session.CancelElementalSphereSkillRequest();
-    if (skillId == kSkillIdElementalControl && mode.m_world && mode.m_world->m_player) {
-        mode.m_world->m_player->m_elementalControlPresentationTick = 0;
+    if (CPlayer* player = mode.m_world ? mode.m_world->m_player : nullptr;
+        player && skillId != 0 && player->m_localCastCompletionSkillId == skillId) {
+        player->m_localCastCompletionSkillId = 0;
+        player->CancelCastingEffects();
     }
     if (skillId == 2016 && mode.m_world && mode.m_world->m_player) {
         mode.m_world->m_player->m_vigorEffectSuppressUntilTick = 0;
@@ -5568,7 +5574,7 @@ void StartSkillSourceAnimation(CGameActor* actor, const vector3d* targetPos, int
         }
     }
 
-    actor->m_elementalControlPresentationTick = 0;
+    actor->m_localCastCompletionSkillId = 0;
 
     // Repeated impacts that skip the source presentation also preserve an
     // in-progress cast's effects, movement, facing, and casting bar.
@@ -6141,22 +6147,22 @@ float ResolveActorHeight(const CWorld* world, float worldX, float worldZ)
     return 0.0f;
 }
 
-// Elemental Control has a cast acknowledgement but no skill-use response.
-// Complete its presentation locally, allowing cancellation and actor removal.
-class CElementalControlPresentation : public CGameObject {
+// Companion mode changes use the cast acknowledgement to time their completion.
+class CLocalCastCompletion : public CGameObject {
 public:
-    CElementalControlPresentation(CGameActor* caster, u16 tintLevel)
-        : m_caster(caster), m_tintLevel(tintLevel),
-          m_castEndTick(caster->m_elementalControlPresentationTick) {}
+    CLocalCastCompletion(CGameActor* caster, u16 skillId, u16 tintLevel)
+        : m_caster(caster), m_skillId(skillId), m_tintLevel(tintLevel),
+          m_castEndTick(caster->m_localCastCompletionTick) {}
 
     u8 OnProcess() override
     {
-        if (!m_caster || m_caster->m_elementalControlPresentationTick != m_castEndTick
+        if (!m_caster || m_caster->m_localCastCompletionSkillId != m_skillId
+            || m_caster->m_localCastCompletionTick != m_castEndTick
             || m_caster->m_stateId == kGameActorDeathStateId) return 0;
         if (static_cast<s32>(timeGetTime() - m_castEndTick) < 0) return 1;
-        m_caster->m_elementalControlPresentationTick = 0;
+        m_caster->m_localCastCompletionSkillId = 0;
         StartSkillSourceAnimation(m_caster, &m_caster->m_pos, kDefaultSkillMotionTime,
-            kSkillIdElementalControl, m_caster, 1, m_tintLevel);
+            m_skillId, m_caster, 1, m_tintLevel);
         return 0;
     }
 
@@ -6167,6 +6173,7 @@ public:
 
 private:
     CGameActor* m_caster;
+    u16 m_skillId;
     u16 m_tintLevel;
     u32 m_castEndTick;
 };
@@ -6206,7 +6213,8 @@ void HandleSkillCastAck(CGameMode& mode, const PacketView& packet)
         ? sourceActor->ConsumeElementalSummonRequestLevel() : 0;
     const u16 elementalTintLevel = skillId == kSkillIdElementalControl
         ? ResolveActiveElementalTintLevel(mode, *sourceActor) : 0;
-    sourceActor->m_elementalControlPresentationTick = 0;
+    const bool completeFromCastAck = skillId == kSkillIdFalconry || elementalTintLevel != 0;
+    sourceActor->m_localCastCompletionSkillId = 0;
 
     // A fresh acknowledgement re-arms only this skill, including instant casts.
     sourceActor->ResetSkillPresentationForCast(skillId);
@@ -6225,7 +6233,8 @@ void HandleSkillCastAck(CGameMode& mode, const PacketView& packet)
 
     // Most instant skills receive their action/effects from the successful-use packet.
     if (castTimeMs <= 0) {
-        if (skillId == kSkillIdSummonElemental) {
+        // Wind Racer reports successful use separately for each buff recipient.
+        if (skillId == kSkillIdSummonElemental || skillId == kSkillIdWindRacer) {
             PlayConfiguredSkillSound(skillId, SkillSoundPresentation::Trigger::Casting, sourceActor->m_pos);
         }
         // Stone Curse sends only this acknowledgement and the target's effect,
@@ -6239,7 +6248,7 @@ void HandleSkillCastAck(CGameMode& mode, const PacketView& packet)
             StartSkillSourceAnimation(sourceActor, &sourceActor->m_pos, kDefaultSkillMotionTime,
                 skillId, sourceActor);
         }
-        if (skillId == kSkillIdElementalControl && elementalTintLevel != 0) {
+        if (completeFromCastAck) {
             StartSkillSourceAnimation(sourceActor, &sourceActor->m_pos, kDefaultSkillMotionTime,
                 skillId, sourceActor, 1, elementalTintLevel);
         }
@@ -6354,9 +6363,10 @@ void HandleSkillCastAck(CGameMode& mode, const PacketView& packet)
     }
 
     sourceActor->m_castingSkillId = skillId;
-    if (skillId == kSkillIdElementalControl && elementalTintLevel != 0 && mode.m_world) {
-        sourceActor->m_elementalControlPresentationTick = sourceActor->m_skillRechargeEndTick;
-        mode.m_world->m_gameObjectList.push_back(new CElementalControlPresentation(sourceActor, elementalTintLevel));
+    if (completeFromCastAck && mode.m_world) {
+        sourceActor->m_localCastCompletionSkillId = skillId;
+        sourceActor->m_localCastCompletionTick = sourceActor->m_skillRechargeEndTick;
+        mode.m_world->m_gameObjectList.push_back(new CLocalCastCompletion(sourceActor, skillId, elementalTintLevel));
     }
     DbgLog("[GameMode] skill cast ack src=%u dst=%u skill=%u property=%u castMs=%d cell=(%d,%d)\n",
         srcGid,
@@ -6779,7 +6789,9 @@ void HandleSkillNoDamageNotify(CGameMode& mode, const PacketView& packet)
     } else if (targetActor && result != 0 && FindSkillPresentation(skillId)) {
         // Elemental attack notifications target the summoner; their damage packets
         // identify the victim. Soul Burn also supplies its target effects with damage.
-        if (skillId != kSkillIdSoulBurn && skillId != kSkillIdElementalIcicle
+        if (skillId != kSkillIdSoulBurn
+            && skillId != kSkillIdFalconBlitzBeat && skillId != kSkillIdFalconAssaultAttack
+            && skillId != kSkillIdElementalIcicle
             && skillId != kSkillIdElementalFireball && skillId != kSkillIdElementalInferno
             && skillId != kSkillIdElementalRockTomb && skillId != kSkillIdElementalHydroPump
             && skillId != kSkillIdElementalWindSlash && skillId != kSkillIdElementalEarthSpike

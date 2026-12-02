@@ -341,7 +341,8 @@ public:
     int m_lastPresentedSkillId = 0;
     std::set<int> m_presentedCastSkillIds;
     u16 m_castingSkillId = 0;
-    u32 m_elementalControlPresentationTick = 0;
+    u16 m_localCastCompletionSkillId = 0;
+    u32 m_localCastCompletionTick = 0;
     int m_pendingElementalSummonLevel = 0;
     u32 m_pendingElementalSummonTick = 0;
     u16 m_spellFistCastSkillId = 0;

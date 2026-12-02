@@ -207,9 +207,21 @@ return {
             wav = [[data\wav\effect\em_summon_elemental_terremotus_2.wav]],
             trigger = "damage",
         },
+        [2459] = { -- SK_HT_CALL_FALCON
+            wav = [[data\wav\effect\ef_beginspell.wav]],
+            trigger = "casting",
+        },
         [2460] = { -- SK_SA_SUMMONELEMENTAL
             wav = [[data\wav\effect\ef_beginspell.wav]],
             trigger = "casting",
+        },
+        [383] = { -- SK_HT_WINDRACER
+            wav = [[data\wav\tornado_fury.wav]],
+            trigger = "casting",
+        },
+        [381] = { -- SK_FC_FALCONASSAULT
+            wav = [[data\wav\fassault.wav]],
+            trigger = "damage",
         },
         [2465] = { -- SK_SA_FIREINSIGNIA
             wav = [[data\wav\effect\ef_fireball.wav]],
@@ -456,6 +468,43 @@ return {
             name = "Elemental Action II",
             shout = "Elemental Action II!",
             skill_motion_type = 7,
+        },
+        [919] = { -- SK_HT_FALCONRY
+            name = "Falconry",
+            cast_motion_type = 1,
+            skill_motion_type = 1,
+            source_once_per_cast = true,
+            casting = {
+                {
+                    effect_id = 50283,
+                    str = [[data\texture\effect\medialevotum\medialevotum_loop\medialevotum_loop.str]],
+                },
+            },
+            source = {
+                {
+                    effect_id = 50282,
+                    str = [[data\texture\effect\medialevotum\medialevotum\medialevotum.str]],
+                    wav = [[data\wav\call_falcon.wav]],
+                },
+            },
+        },
+        [2459] = { -- SK_HT_CALL_FALCON
+            name = "Falconry",
+            cast_motion_type = 1,
+            skill_motion_type = 1,
+            source_once_per_cast = true,
+            casting = {
+                {
+                    effect_id = 50284,
+                    str = [[data\texture\effect\medialevotum\medialevotum_loop\medialevotum_loop.str]],
+                },
+            },
+            source = {
+                {
+                    effect_id = 50285,
+                    str = [[data\texture\effect\medialevotum\medialevotum\medialevotum.str]],
+                },
+            },
         },
         [905] = { -- SK_SA_ELEMENTALCONTROL
             name = "Elemental Control",
@@ -3147,6 +3196,80 @@ return {
                 needle_stinger_effect(50194, 0x4080FF, [[data\wav\attack_bow.wav]]),
             },
         },
+        [825] = { -- SK_HT_CYCLONICCHARGE
+            name = "Cyclonic Charge",
+            source = {
+                {
+                    effect_id = 50277,
+                    str = [[data\texture\effect\absolute_zephyr\absolute_zephyr\absolute_zephyr.str]],
+                    wav = [[data\wav\effect\wh_galestorm.wav]],
+                    saturation_percent = 0,
+                    tint = 0xE5DABC,
+                    play_count = 2,
+                },
+            },
+        },
+        [513] = { -- SK_HT_LIVINGTORNADO
+            name = "Living Tornado",
+            source = {
+                {
+                    effect_id = 50278,
+                    str = [[data\texture\effect\tornadostorm\tornadostorm\tornadostorm.str]],
+                    wav = [[data\wav\effect\wh_calamitygale.wav]],
+                    -- saturation_percent = 0,
+                    -- tint = 0xE5DABC,
+                    play_count = 2,
+                },
+            },
+        },
+        [2234] = { -- SK_RA_TYHPOONFLOW
+            name = "Typhoon Flow",
+            source_once_per_cast = true,
+            source = {
+                {
+                    effect_id = 50279,
+                    str = [[data\texture\effect\crimsonarrow\crimsonarrow\crimsonarrow.str]],
+                    saturation_percent = 0,
+                    tint = 0xE5DABC,
+                },
+            },
+        },
+        [129] = { -- SK_FC_BLITZBEAT
+            name = "Blitz Beat",
+            target = {
+                {
+                    effect_id = 50281,
+                    str = [[data\texture\effect\]] .. "\195\202\189\194\180\222" .. "2.str",
+                },
+            },
+        },
+        [380] = { -- SK_RA_FALCONEYES
+            name = "Falcon Eyes",
+            source = {
+                {
+                    effect_id = 50286,
+                    str = [[data\texture\effect\the_w_protection\the_w_protection\the_w_protection.str]],
+                    wav = [[data\wav\effect\falconeyes.wav]],
+                },
+            },
+        },
+        [381] = { -- SK_FC_FALCONASSAULT
+            name = "Falcon Assault",
+            target = {
+                { effect_id = 1068 },
+            },
+        },
+        [512] = { -- SK_RA_ZEPHYRSNIPING
+            name = "Zephyr Sniping",
+            source_once_per_cast = true,
+        },
+        [383] = { -- SK_HT_WINDRACER
+            name = "Wind Racer",
+            source_once_per_cast = true,
+            target = {
+                { effect_id = 50280 }, -- The server reports each successful status application on its recipient.
+            },
+        },
         [2414] = { -- SK_BA_REVERBERATION
             name = "Reverberation",
             source = {
@@ -3222,9 +3345,9 @@ return {
             target = {
                 {
                     effect_id = 50207,
-                    str = [[data\texture\effect\new_aimedbolt\new_aimedbolt_target_loop\new_aimedbolt_target_loop.str]],
-                    saturation_percent = 0,
-                    tint = 0x40E0D0,
+                    str = [[data\texture\effect\windsign\windsign\windsign.str]],
+                    -- saturation_percent = 0,
+                    -- tint = 0x40E0D0,
                 },
             },
         },
@@ -3345,6 +3468,12 @@ return {
     -- Effect IDs also configure recovery boosts: 331 = HP, 332 = SP.
     -- These are triggered by recovery packets, independently of skills[4]/skills[9].
     effects = {
+        [50280] = { -- Destructive Hurricane.
+            str = [[data\texture\effect\destructive_hurricane\destructive_hurricane\texture\effect\destructive_hurricane\destructive_hurricane\destructive_hurricane.str]],
+            saturation_percent = 0,
+            tint = 0xE5DABC,
+            play_count = 2,
+        },
         [50248] = { -- Reverberation caster effect.
             str = [[data\texture\effect\new_fatal_menace\new_fatal_menace_cast\new_fatal_menace_cast.str]],
             saturation_percent = 0,
@@ -3663,6 +3792,10 @@ return {
         [50052] = ground_casting_circle(0x3264FF),   -- Storm Gust: deep blue.
         [50053] = ground_casting_circle(0xFF4030),   -- Meteor Storm: red.
         [50054] = ground_casting_circle(0xB85CFF),   -- Reality Breaker: purple.
+        [1068] = { -- Dragon Tail STR.
+            str = [[data\texture\effect\rl_d_tail\dtdt.str]],
+            screen_offset_y_px = 100,
+        },
         [1220] = { -- Falling Star.
             str = [[data\texture\effect\falling_star\falling_star.str]],
             screen_offset_y_px = 100,
