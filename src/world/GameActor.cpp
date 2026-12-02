@@ -5906,6 +5906,7 @@ void CGameActor::SetState(int state) {
         SetBloodsportStatus(false, 0);
         SetMilleniumShieldsStatus(false, 0);
         SetEnergyCoatStatus(false, 0);
+        m_camouflageStatusActive = false;
         m_songStatuses = {};
         for (int sphereIndex = 0; sphereIndex < static_cast<int>(m_sphereStatusActive.size()); ++sphereIndex) {
             SetSphereStatus(sphereIndex, false);

@@ -402,6 +402,10 @@ return {
             wav = [[data\wav\effect\cru_shield boomerang.wav]],
             trigger = "damage",
         },
+        [337] = { -- SK_HT_MAGICTOMAHAWK
+            wav = [[data\wav\effect\cru_shield boomerang.wav]],
+            trigger = "damage",
+        },
         [946] = { -- SK_PA_SHIELDCHAIN_ATK: each target hit in the chain.
             wav = [[data\wav\effect\cru_shield boomerang.wav]],
             trigger = "damage",
@@ -2982,6 +2986,54 @@ return {
                 },
             },
         },
+        [396] = { -- SK_CL_MARIONETTECONTROL
+            name = "Marionette Control",
+            motion_type = 1,
+            cast_motion_type = 1,
+            skill_motion_type = 1,
+            source = {
+                {
+                    effect_id = 50287,
+                    str = [[data\texture\effect\musical_interlude\musical_interlude\musical_interlude.str]],
+                    wav = [[data\wav\effect\abc_from_the_abyss.wav]],
+                },
+            },
+            target = {
+                {
+                    effect_id = 50288,
+                    str = [[data\texture\effect\4tr_kvasirsonata\kvasirsonata_cast_bottom\kvasirsonata_cast_bottom.str]],
+                    bottom_effect = true,
+                    saturation_percent = 0,
+                    tint = 0xFF80C0,
+                },
+                {
+                    effect_id = 50289,
+                    str = [[data\texture\effect\ain_rhapsody\ain_rhapsody_cast\ain_rhapsody_cast.str]],
+                    screen_offset_y_px = -80,
+                },
+            },
+        },
+        [2381] = { -- SK_BA_WINDMILLPOEM
+            name = "Windmill Poem",
+            motion_type = 1,
+            cast_motion_type = 1,
+            skill_motion_type = 1,
+            source_once_per_cast = true,
+            source = {
+                {
+                    effect_id = 50290,
+                    str = [[data\texture\effect\ain_rhapsody\ain_rhapsody\ain_rhapsody.str]],
+                    wav = [[data\wav\effect\]] .. "\199\179\194\247\184\166\199\226\199\216\181\185\176\221.wav",
+                },
+            },
+            target = {
+                {
+                    effect_id = 50291,
+                    str = [[data\texture\effect\4tr_kvasirsonata\kvasirsonata_cast\kvasirsonata_cast.str]],
+                    play_count = 2,
+                },
+            },
+        },
         [2382] = { -- SK_BA_ECHONOCTURNAE
             name = "Echo Nocturnae",
             source_once_per_cast = true,
@@ -3268,6 +3320,35 @@ return {
             source_once_per_cast = true,
             target = {
                 { effect_id = 50280 }, -- The server reports each successful status application on its recipient.
+            },
+        },
+        [924] = { -- SK_HT_TOTEM1
+            name = "Dreamcatcher",
+            source_once_per_cast = true,
+            source = {
+                {
+                    effect_id = 50292,
+                    str = [[data\texture\effect\new_psychicwave\new_psychicwave_bottom\new_psychicwave_bottom.str]],
+                    bottom_effect = true,
+                    bottom_offset_px = 0,
+                    saturation_percent = 0,
+                    tint = 0x4080FF,
+                },
+            },
+        },
+        [926] = { -- SK_HT_TOTEM3
+            name = "Voodoo",
+            source_once_per_cast = true,
+            source = {
+                {
+                    effect_id = 50293,
+                    str = [[data\texture\effect\petitio\petitio_bottom\petitio_bottom.str]],
+                    wav = [[data\wav\effect\]] .. "\177\226\176\248\198\247.wav",
+                    bottom_effect = true,
+                    bottom_offset_px = 35,
+                    saturation_percent = 0,
+                    tint = 0x960018,
+                },
             },
         },
         [2414] = { -- SK_BA_REVERBERATION

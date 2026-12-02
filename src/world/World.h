@@ -29,6 +29,7 @@ enum class WorldProjectileVisual {
     Spear,
     Shield,
     SoulStrike,
+    MagicTomahawk,
 };
 
 struct CLMInfo {

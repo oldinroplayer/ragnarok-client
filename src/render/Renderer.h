@@ -125,6 +125,7 @@ public:
     CTexture* CreateTexture(unsigned long w, unsigned long h, PixelFormat format, IDirectDrawSurface7* pSurface);
     CTexture* GetTexture(const char* name, bool b);
     CTexture* GetMaskedTexture(const char* name);
+    CTexture* GetMaskedSilhouetteTexture(const char* name);
     CTexture* GetHueShiftedTexture(const char* name, int hueShiftDegrees, int saturationPercent = 100);
     
     void DestroyAllTexture();

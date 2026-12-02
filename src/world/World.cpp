@@ -205,7 +205,8 @@ void SubmitScreenSpaceBillboard(const tlvertex3d& anchor,
     unsigned int color,
     D3DBLEND destBlend,
     float alphaSortKey,
-    int renderFlags);
+    int renderFlags = 1,
+    bool useFaceBlend = false);
 bool GetGroundItemScreenRect(const matrix& viewMatrix,
     const CItem& item,
     RECT* outRect,
@@ -860,7 +861,8 @@ void SubmitScreenSpaceRotatedQuad(const tlvertex3d& anchor,
     unsigned int color,
     D3DBLEND destBlend,
     float alphaSortKey,
-    int renderFlags = 1)
+    int renderFlags = 1,
+    bool useFaceBlend = false)
 {
     if (!texture || length <= 0.0f || width <= 0.0f) {
         return;
@@ -877,7 +879,8 @@ void SubmitScreenSpaceRotatedQuad(const tlvertex3d& anchor,
             color,
             destBlend,
             alphaSortKey,
-            renderFlags);
+            renderFlags,
+            useFaceBlend);
         return;
     }
 
@@ -918,7 +921,7 @@ void SubmitScreenSpaceRotatedQuad(const tlvertex3d& anchor,
     face->m_verts[2] = { centerX - alongX + acrossX, centerY - alongY + acrossY, anchor.z, anchor.oow, color, 0xFF000000u, 0.0f, 1.0f };
     face->m_verts[3] = { centerX + alongX + acrossX, centerY + alongY + acrossY, anchor.z, anchor.oow, color, 0xFF000000u, 1.0f, 1.0f };
 
-    g_renderer.AddRP(face, renderFlags);
+    g_renderer.AddRP(face, renderFlags, useFaceBlend);
 }
 
 void RenderActorShadow(CWorld& world, const CWorld::BillboardScreenEntry& entry,
@@ -1122,7 +1125,8 @@ void SubmitScreenSpaceBillboard(const tlvertex3d& anchor,
     unsigned int color,
     D3DBLEND destBlend,
     float alphaSortKey,
-    int renderFlags = 1)
+    int renderFlags,
+    bool useFaceBlend)
 {
     if (!texture || width <= 0.0f || height <= 0.0f) {
         return;
@@ -1155,7 +1159,7 @@ void SubmitScreenSpaceBillboard(const tlvertex3d& anchor,
     face->m_verts[2] = { centerX - halfWidth, centerY + halfHeight, anchor.z, anchor.oow, color, 0xFF000000u, 0.0f, 1.0f };
     face->m_verts[3] = { centerX + halfWidth, centerY + halfHeight, anchor.z, anchor.oow, color, 0xFF000000u, 1.0f, 1.0f };
 
-    g_renderer.AddRP(face, renderFlags);
+    g_renderer.AddRP(face, renderFlags, useFaceBlend);
 }
 
 void RenderPortalGroundDisc(const vector3d& center,
@@ -1877,10 +1881,11 @@ public:
         }
 
         if (!m_initializedTravel) {
-            if (m_sourceGid != 0
-                && (m_visual == WorldProjectileVisual::SoulStrike || m_visual == WorldProjectileVisual::Arrow)) {
+            const bool requiresLiveSource = m_visual == WorldProjectileVisual::SoulStrike
+                || m_visual == WorldProjectileVisual::MagicTomahawk;
+            if (m_sourceGid != 0 && (requiresLiveSource || m_visual == WorldProjectileVisual::Arrow)) {
                 const bool foundSource = ResolveLiveActorPosition(m_sourceGid, &m_startPos);
-                if (!foundSource && m_visual == WorldProjectileVisual::SoulStrike) return 0;
+                if (!foundSource && requiresLiveSource) return 0;
             }
             vector3d resolvedTarget{};
             if (ResolveLiveActorPosition(m_targetGid, &resolvedTarget)) {
@@ -1892,18 +1897,22 @@ public:
         }
 
         const float travelElapsed = elapsedFrames - m_delayFrames;
-        if (m_visual == WorldProjectileVisual::SoulStrike) {
-            vector3d resolvedTarget{};
-            if (ResolveLiveActorPosition(m_targetGid, &resolvedTarget)) m_targetPos = resolvedTarget;
+        if (m_visual == WorldProjectileVisual::SoulStrike
+            || (m_visual == WorldProjectileVisual::MagicTomahawk && m_travelProgress < 1.0f)) {
+            ResolveLiveActorPosition(m_targetGid, &m_targetPos);
         }
-        if (m_visual == WorldProjectileVisual::Shield) {
+        if (IsReturningWeapon()) {
             m_travelProgress = (std::min)(2.0f, (std::max)(0.0f, travelElapsed / m_travelFrames));
             m_lastPos = m_currentPos;
             if (m_travelProgress >= 1.0f) {
                 if (m_sourceGid != 0 && !ResolveLiveActorPosition(m_sourceGid, &m_returnTargetPos)) return 0;
-                m_currentPos = LerpVec3(m_targetPos, m_returnTargetPos, m_travelProgress - 1.0f);
+                const float returnProgress = m_travelProgress - 1.0f;
+                // Start the curve around the original throw line, then steer it toward the moving caster.
+                const vector3d catchPos = m_visual == WorldProjectileVisual::MagicTomahawk
+                    ? LerpVec3(m_startPos, m_returnTargetPos, returnProgress) : m_returnTargetPos;
+                m_currentPos = ResolveReturningWeaponPosition(m_targetPos, catchPos, returnProgress);
             } else {
-                m_currentPos = LerpVec3(m_startPos, m_targetPos, m_travelProgress);
+                m_currentPos = ResolveReturningWeaponPosition(m_startPos, m_targetPos, m_travelProgress);
             }
             return m_travelProgress < 2.0f ? 1 : 0;
         }
@@ -1919,7 +1928,7 @@ public:
         if (!viewMatrix || !m_initializedTravel) {
             return;
         }
-        if ((m_visual == WorldProjectileVisual::Shield || m_visual == WorldProjectileVisual::SoulStrike)
+        if ((IsReturningWeapon() || m_visual == WorldProjectileVisual::SoulStrike)
             && !g_session.m_isEffectOn) return;
 
         const bool spriteProjectile = m_visual == WorldProjectileVisual::Spear
@@ -2016,25 +2025,33 @@ public:
             return;
         }
 
-        if (m_visual == WorldProjectileVisual::Shield) {
+        if (IsReturningWeapon()) {
             const float pixelRatio = anchor.oow * g_renderer.m_hpc / 7.0f;
             if (!std::isfinite(pixelRatio) || pixelRatio <= 0.0f) return;
             const float alpha = (std::min)(1.0f, m_travelProgress * 5.0f)
                 * (std::min)(1.0f, (2.0f - m_travelProgress) * 5.0f);
-            // Keep the original throw direction as the spin's reference so the
-            // shield does not flip 180 degrees when its travel direction reverses.
+            // Use the outbound heading to keep the spin continuous as the weapon turns back.
             tlvertex3d throwStart{}, throwEnd{};
             float heading = 0.0f;
             if (ProjectPoint(g_renderer, *viewMatrix, m_startPos, &throwStart)
                 && ProjectPoint(g_renderer, *viewMatrix, m_targetPos, &throwEnd)) {
                 heading = std::atan2(throwEnd.y - throwStart.y, throwEnd.x - throwStart.x);
             }
-            const float angle = heading + m_travelProgress * 2.0f * 3.14159265f;
+            const bool isTomahawk = m_visual == WorldProjectileVisual::MagicTomahawk;
+            const float turnsPerLeg = isTomahawk ? 0.25f : 1.0f;
+            const float angle = heading + m_travelProgress * turnsPerLeg * 2.0f * kPi;
+            const float axisX = std::cos(angle);
+            const float axisY = std::sin(angle);
             const float size = 64.0f * pixelRatio;
-            tlvertex3d shieldAnchor = anchor;
-            shieldAnchor.z = (std::max)(0.0f, shieldAnchor.z - 0.0002f);
-            SubmitScreenSpaceRotatedQuad(shieldAnchor, texture, std::cos(angle), std::sin(angle),
-                size, size, (static_cast<unsigned int>(alpha * 255.0f) << 24) | 0x00FFFFFFu,
+            const float height = isTomahawk
+                ? size * texture->m_updateHeight / (std::max)(1u, texture->m_updateWidth) : size;
+            tlvertex3d weaponAnchor = anchor;
+            weaponAnchor.z = (std::max)(0.0f, weaponAnchor.z - 0.0002f);
+            if (isTomahawk) {
+                RenderTomahawkAura(weaponAnchor, size, height, axisX, axisY, alpha);
+            }
+            SubmitScreenSpaceRotatedQuad(weaponAnchor, texture, axisX, axisY,
+                size, height, (static_cast<u32>(alpha * 255.0f) << 24) | 0x00FFFFFFu,
                 D3DBLEND_INVSRCALPHA, anchor.oow, 1);
             return;
         }
@@ -2097,7 +2114,7 @@ public:
 
         const vector3d start = m_initializedTravel && m_visual != WorldProjectileVisual::SoulStrike
             ? m_currentPos : m_startPos;
-        const vector3d end = m_visual == WorldProjectileVisual::Shield && m_travelProgress >= 1.0f
+        const vector3d end = IsReturningWeapon() && m_travelProgress >= 1.0f
             ? m_returnTargetPos : (m_initializedTravel ? m_targetPos : m_snapshotTargetPos);
         *outCenter = vector3d{
             (start.x + end.x) * 0.5f,
@@ -2121,6 +2138,65 @@ public:
     }
 
 private:
+    static constexpr float kPi = 3.14159265f;
+    static constexpr const char* kTomahawkTexturePath = "data\\texture\\effect\\axe.bmp";
+
+    bool IsReturningWeapon() const
+    {
+        return m_visual == WorldProjectileVisual::Shield || m_visual == WorldProjectileVisual::MagicTomahawk;
+    }
+
+    vector3d ResolveReturningWeaponPosition(const vector3d& from, const vector3d& to, float progress) const
+    {
+        if (m_visual != WorldProjectileVisual::MagicTomahawk) {
+            return LerpVec3(from, to, progress);
+        }
+
+        // Reversing the throw line at the target sweeps the return arc around its opposite side.
+        const float angle = progress * kPi;
+        const float side = std::sin(angle);
+        vector3d position = LerpVec3(from, to, (1.0f - std::cos(angle)) * 0.5f);
+        position.x += (to.z - from.z) * side * 0.5f;
+        position.z -= (to.x - from.x) * side * 0.5f;
+        position.y -= std::sqrt(SquareDistance2d(from, to)) * 0.12f * side * side;
+        return position;
+    }
+
+    void RenderTomahawkAura(const tlvertex3d& anchor, float size, float height,
+        float axisX, float axisY, float alpha) const
+    {
+        const u32 glowColor = (static_cast<u32>(alpha * 230.0f) << 24) | 0x247DFFu;
+        SubmitScreenSpaceRotatedQuad(anchor, GetPortalParticleTexture(false), axisX, axisY,
+            size * 2.2f, size * 1.9f, glowColor, D3DBLEND_ONE, anchor.oow, 1, true);
+
+        const float phase = m_travelProgress * 3.0f * kPi;
+        const float orbitX = std::cos(phase) * size * 0.38f;
+        const float orbitY = std::sin(phase) * size * 0.38f;
+        for (float side : {-1.0f, 1.0f}) {
+            tlvertex3d wispAnchor = anchor;
+            wispAnchor.x += side * orbitX;
+            wispAnchor.y += side * orbitY;
+            RenderSoulWisp(wispAnchor, size * 0.58f, alpha, 0.6f,
+                phase * (180.0f / kPi) + side * 30.0f, 0x70B8FFu, 0xB8E8FFu, true, anchor.oow);
+        }
+
+        CTexture* silhouette = g_texMgr.GetMaskedSilhouetteTexture(kTomahawkTexturePath);
+        if (silhouette == &CTexMgr::s_dummy_texture) return;
+
+        // Use the silhouette for the glow behind the original axe sprite.
+        constexpr int kHaloSamples = 8;
+        const float haloRadius = (std::max)(1.5f, size * 0.15f);
+        const u32 haloColor = (static_cast<u32>(alpha * 112.0f) << 24) | 0x147CFFu;
+        for (int sample = 0; sample < kHaloSamples; ++sample) {
+            const float haloAngle = sample * (2.0f * kPi / kHaloSamples);
+            tlvertex3d haloAnchor = anchor;
+            haloAnchor.x += std::cos(haloAngle) * haloRadius;
+            haloAnchor.y += std::sin(haloAngle) * haloRadius;
+            SubmitScreenSpaceRotatedQuad(haloAnchor, silhouette, axisX, axisY, size, height,
+                haloColor, D3DBLEND_ONE, anchor.oow, 1, true);
+        }
+    }
+
     static float ResolveSoulStrikeRadius(float progress)
     {
         // Larger strike spirits, with only a little growth toward impact.
@@ -2204,8 +2280,10 @@ private:
 
     CTexture* ResolveTexture() const
     {
-        if (m_visual == WorldProjectileVisual::Shield) {
-            CTexture* texture = g_texMgr.GetMaskedTexture("data\\texture\\effect\\shield_boomerang.bmp");
+        if (IsReturningWeapon()) {
+            CTexture* texture = m_visual == WorldProjectileVisual::MagicTomahawk
+                ? g_texMgr.GetMaskedTexture(kTomahawkTexturePath)
+                : g_texMgr.GetMaskedTexture("data\\texture\\effect\\shield_boomerang.bmp");
             return texture == &CTexMgr::s_dummy_texture ? nullptr : texture;
         }
         return m_visual == WorldProjectileVisual::Arrow
@@ -3339,7 +3417,8 @@ bool RenderCachedBillboard(const CWorld::BillboardScreenEntry& entry)
         }
         tint = filteredTint;
     }
-    const u32 billboardColor = (alpha << 24) | tint;
+    const u32 bodyAlpha = actor->m_camouflageStatusActive ? (alpha + 1u) / 2u : alpha;
+    const u32 billboardColor = (bodyAlpha << 24) | tint;
 
     const auto submit = [&](u32 color, float offsetX, float offsetY, D3DBLEND destBlend,
         bool useFaceBlend = false) {
@@ -3385,12 +3464,12 @@ bool RenderCachedBillboard(const CWorld::BillboardScreenEntry& entry)
     RenderEnergyCoatAura(entry, alpha, now);
     const bool rendered = submit(billboardColor, 0.0f, 0.0f, D3DBLEND_INVSRCALPHA);
     const auto submitGlow = [&](u32 color, float opacity, float haloRadius) {
-        const u32 glowColor = (static_cast<u32>(alpha * opacity) << 24) | color;
+        const u32 glowColor = (static_cast<u32>(bodyAlpha * opacity) << 24) | color;
         // Reuse the current sprite's silhouette, including motion and transparency.
         // Keep these faces beside their actor in depth order.
         submit(glowColor, 0.0f, 0.0f, D3DBLEND_ONE, true);
         if (haloRadius > 0.0f) {
-            const u32 haloColor = (static_cast<u32>(alpha * opacity / 8.0f) << 24) | color;
+            const u32 haloColor = (static_cast<u32>(bodyAlpha * opacity / 8.0f) << 24) | color;
             for (int index = 0; index < 8; ++index) {
                 const float angle = static_cast<float>(index) * 0.78539816f;
                 submit(haloColor, std::cos(angle) * haloRadius,
@@ -3415,7 +3494,7 @@ bool RenderCachedBillboard(const CWorld::BillboardScreenEntry& entry)
     }
     if (rendered && flashing && flash.haloAlpha > 0.0f && flash.haloRadius > 0.0f) {
         const float fade = 1.0f - static_cast<float>(flashAge) / flash.endMs;
-        const u32 haloColor = (static_cast<u32>(alpha * flash.haloAlpha * fade / 8.0f) << 24) | tint;
+        const u32 haloColor = (static_cast<u32>(bodyAlpha * flash.haloAlpha * fade / 8.0f) << 24) | tint;
         for (int index = 0; index < 8; ++index) {
             const float angle = static_cast<float>(index) * 0.78539816f;
             submit(haloColor, std::cos(angle) * flash.haloRadius,

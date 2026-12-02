@@ -1883,56 +1883,59 @@ bool QueueHoverLabelsOverlayQuad(CGameMode& mode)
 }
 #endif
 
-struct ElementalVitalsRect {
+struct CompanionVitalsRect {
     RECT bounds;
     COLORREF color;
 };
 
-std::vector<ElementalVitalsRect> CollectElementalVitalsRects(CGameMode& mode)
+std::vector<CompanionVitalsRect> CollectCompanionVitalsRects(CGameMode& mode)
 {
-    std::vector<ElementalVitalsRect> rects;
+    std::vector<CompanionVitalsRect> rects;
     if (!mode.m_world || !mode.m_view) return rects;
-    rects.reserve(mode.m_elementalVitals.size() * 3);
-    for (const auto& [gid, vitals] : mode.m_elementalVitals) {
+    rects.reserve(mode.m_companionVitals.size() * 3);
+    for (const auto& [gid, vitals] : mode.m_companionVitals) {
         if (vitals.ownerAid != g_session.m_aid && vitals.ownerAid != g_session.m_gid
             && !g_session.FindPartyMemberByAid(vitals.ownerAid)) continue;
         const auto actorIt = mode.m_runtimeActors.find(gid);
         if (actorIt == mode.m_runtimeActors.end()) continue;
         const CGameActor* actor = actorIt->second;
+        const bool showHp = vitals.maxHp > 0;
+        const bool showSp = vitals.maxSp > 0;
         if (!actor || !actor->m_isVisible
             || actor->m_stateId == kGameActorDeathStateId || actor->m_isElementalDeathCorpse
-            || (vitals.maxHp == 0 && vitals.maxSp == 0)) continue;
+            || (!showHp && !showSp)) continue;
         int centerX = 0, topY = 0, labelY = 0;
         if (!mode.m_world->GetActorScreenMarker(mode.m_view->GetViewMatrix(),
                 mode.m_view->GetCameraLongitude(), gid, &centerX, &topY, &labelY)) continue;
         // Actor markers sit 4px below the feet; player vitals sit 22px below.
         const int left = centerX - (kPlayerVitalsBarWidth + kPlayerVitalsBorderThickness * 2) / 2;
         const int top = labelY + 18;
-        const int height = kPlayerVitalsBarHeight * 2 + kPlayerVitalsBorderThickness * 3;
+        const int barCount = static_cast<int>(showHp) + static_cast<int>(showSp);
+        const int height = kPlayerVitalsBarHeight * barCount + kPlayerVitalsBorderThickness * (barCount + 1);
         rects.push_back({ { left, top, left + kPlayerVitalsBarWidth + kPlayerVitalsBorderThickness * 2, top + height }, RGB(0, 0, 0) });
         const int innerLeft = left + kPlayerVitalsBorderThickness;
-        const int hpTop = top + kPlayerVitalsBorderThickness;
-        if (vitals.maxHp > 0) {
+        int barTop = top + kPlayerVitalsBorderThickness;
+        if (showHp) {
             const u32 hp = (std::min)(vitals.hp, vitals.maxHp);
             const int width = static_cast<int>(static_cast<u64>(hp) * kPlayerVitalsBarWidth / vitals.maxHp);
             const bool lowHp = static_cast<u64>(hp) * 4 < vitals.maxHp;
-            if (width > 0) rects.push_back({ { innerLeft, hpTop, innerLeft + width, hpTop + kPlayerVitalsBarHeight },
+            if (width > 0) rects.push_back({ { innerLeft, barTop, innerLeft + width, barTop + kPlayerVitalsBarHeight },
                 lowHp ? RGB(220, 32, 32) : uitheme::kHpBar });
+            barTop += kPlayerVitalsBarHeight + kPlayerVitalsBorderThickness;
         }
-        if (vitals.maxSp > 0) {
+        if (showSp) {
             const u32 sp = (std::min)(vitals.sp, vitals.maxSp);
             const int width = static_cast<int>(static_cast<u64>(sp) * kPlayerVitalsBarWidth / vitals.maxSp);
-            const int spTop = hpTop + kPlayerVitalsBarHeight + kPlayerVitalsBorderThickness;
-            if (width > 0) rects.push_back({ { innerLeft, spTop, innerLeft + width, spTop + kPlayerVitalsBarHeight }, uitheme::kSpBar });
+            if (width > 0) rects.push_back({ { innerLeft, barTop, innerLeft + width, barTop + kPlayerVitalsBarHeight }, uitheme::kSpBar });
         }
     }
     return rects;
 }
 
-void QueueElementalVitalsOverlayQuads(CGameMode& mode)
+void QueueCompanionVitalsOverlayQuads(CGameMode& mode)
 {
     if (!g_hMainWnd) return;
-    const auto rects = CollectElementalVitalsRects(mode);
+    const auto rects = CollectCompanionVitalsRects(mode);
     if (rects.empty()) return;
     static std::unique_ptr<CTexture> texture;
     if (!texture) {
@@ -1940,7 +1943,7 @@ void QueueElementalVitalsOverlayQuads(CGameMode& mode)
         if (!candidate->Create(2, 2, PF_A8R8G8B8, false)) return;
         unsigned int pixels[4] = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu };
         candidate->Update(0, 0, 2, 2, pixels, true, 2 * static_cast<int>(sizeof(unsigned int)));
-        SetTextureDebugName(candidate.get(), "__overlay_elemental_vitals__");
+        SetTextureDebugName(candidate.get(), "__overlay_companion_vitals__");
         texture = std::move(candidate);
     }
     RECT clientRect{};
@@ -2258,7 +2261,7 @@ void DrawGameplayFallbackToWindow(
         DrawGameplayOverlayToHdc(mode, windowDc);
         DrawActorTextLabels(mode, windowDc);
         DrawPlayerVitalsOverlay(mode, windowDc);
-        for (const auto& rect : CollectElementalVitalsRects(mode)) {
+        for (const auto& rect : CollectCompanionVitalsRects(mode)) {
             FillSolidRect(windowDc, rect.bounds, rect.color);
         }
         if (trackMovePerfFrame) {
@@ -7120,7 +7123,7 @@ void DestroyDeferredRuntimeActors(CGameMode& mode);
 
 void ClearRuntimeActors(CGameMode& mode)
 {
-    mode.m_elementalVitals.clear();
+    mode.m_companionVitals.clear();
     mode.m_ownedElementalGid = 0;
     CWorld* const world = mode.m_world ? mode.m_world : &g_world;
     if (world) {
@@ -7271,6 +7274,7 @@ void EnsureBootstrapSelfActor(CGameMode& mode)
             if (status.statusType == kStatusTypeBloodsport) actor->SetBloodsportStatus(true, remainingMs);
             if (status.statusType == kStatusTypeMilleniumShields) actor->SetMilleniumShieldsStatus(true, remainingMs);
             if (status.statusType == kStatusTypeEnergyCoat) actor->SetEnergyCoatStatus(true, remainingMs);
+            if (status.statusType == kStatusTypeCamouflage) actor->m_camouflageStatusActive = true;
             if (const int songStatusIndex = CGameActor::FindSongStatusIndex(status.statusType); songStatusIndex >= 0) {
                 actor->SetSongStatus(songStatusIndex, true, remainingMs, false);
             }
@@ -9817,7 +9821,7 @@ int  CGameMode::OnRun() {
             g_overlayMovePerfStats.queueMsgMs += QpcNowMs() - msgStartMs;
         }
         QueuePlayerVitalsOverlayQuad(*this);
-        QueueElementalVitalsOverlayQuads(*this);
+        QueueCompanionVitalsOverlayQuads(*this);
         if (!IsQtUiRuntimeEnabled()) {
             QueueHoverLabelsOverlayQuad(*this);
         }

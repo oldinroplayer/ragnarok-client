@@ -34,6 +34,7 @@ constexpr int kStatusTypeBloodsport = 103;
 constexpr int kStatusTypeEnergyCoat = 31;
 // STATUS_MILLENIUMSHIELDS uses EFST_KINGS_GRACE on the wire.
 constexpr int kStatusTypeMilleniumShields = 723;
+constexpr int kStatusTypeCamouflage = 360; // EFST_CAMOUFLAGE
 constexpr int kStatusTypeSphere1 = 363; // EFST_SUMMON1
 constexpr int kStatusTypeSphere2 = 364; // EFST_SUMMON2
 constexpr int kStatusTypeSphere3 = 365; // EFST_SUMMON3
@@ -340,6 +341,7 @@ public:
     std::string m_skillNameText;
     int m_lastPresentedSkillId = 0;
     std::set<int> m_presentedCastSkillIds;
+    bool m_windmillPoemSelfEffectPlayed = false;
     u16 m_castingSkillId = 0;
     u16 m_localCastCompletionSkillId = 0;
     u32 m_localCastCompletionTick = 0;
@@ -352,6 +354,7 @@ public:
     u32 m_parryCastAckUntilTick = 0;
     u32 m_autoGuardCastAckUntilTick = 0;
     bool m_pendingElementalTransfusionSpRecovery = false;
+    bool m_camouflageStatusActive = false;
     bool m_frenzyStatusActive = false;
     u32 m_frenzyStatusStartTick = 0;
     u32 m_frenzyStatusDurationMs = 0;

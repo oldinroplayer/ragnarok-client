@@ -4347,8 +4347,8 @@ void CRagEffect::Init(CRenderObject* master, int effectId, const vector3d& delta
     m_presentationTexture = nullptr;
     m_grandCrossOrigin = vector3d{};
     m_grandCrossSparkleTexture = nullptr;
-    m_devotionTargetGid = 0;
-    m_devotionMaxDistance = 0;
+    m_actorLinkTargetGid = 0;
+    m_actorLinkMaxDistance = 0;
     m_sonicWaveTrailTexture = nullptr;
     m_sonicWaveStartPos = vector3d{};
     m_sonicWaveEndPos = vector3d{};
@@ -4570,7 +4570,8 @@ void CRagEffect::Init(CRenderObject* master, int effectId, const vector3d& delta
         m_pendingPresentationSound = "data\\wav\\effect\\cru_grand cross.wav";
         break;
     case kRagEffectDevotionLink:
-        m_handler = Handler::DevotionLink;
+    case kRagEffectMarionetteLink:
+        m_handler = Handler::ActorLink;
         SetLooping(true);
         break;
     case kRagEffectBloodsportMist: // EF_CIRCLEPOWER5: red mist, without a STR or sound.
@@ -5018,34 +5019,40 @@ void CRagEffect::RemoveSkillUnit(u32 unitAid)
 bool CRagEffect::IsDevotionLinkFrom(u32 casterGid) const
 {
     return m_type == kRagEffectDevotionLink && !m_cancelled
-        && m_masterIsActor && m_masterActorGid == casterGid && m_devotionTargetGid != 0;
+        && m_masterIsActor && m_masterActorGid == casterGid && m_actorLinkTargetGid != 0;
 }
 
 bool CRagEffect::IsDevotionLinkFor(u32 casterGid, u32 targetGid) const
 {
-    return IsDevotionLinkFrom(casterGid) && m_devotionTargetGid == targetGid;
+    return IsDevotionLinkFrom(casterGid) && m_actorLinkTargetGid == targetGid;
 }
 
 bool CRagEffect::IsDevotionLinkTo(const CGameActor* target) const
 {
-    return target && IsDevotionLinkFrom(m_masterActorGid) && ResolveDevotionTarget() == target;
+    return target && IsDevotionLinkFrom(m_masterActorGid) && ResolveActorLinkTarget() == target;
 }
 
-void CRagEffect::SetDevotionTarget(u32 targetGid, u16 maxDistance)
+bool CRagEffect::IsMarionetteLinkEndpoint(u32 actorGid, bool caster) const
 {
-    m_devotionTargetGid = targetGid;
-    m_devotionMaxDistance = maxDistance;
+    return m_type == kRagEffectMarionetteLink && m_masterIsActor && !m_cancelled
+        && actorGid == (caster ? m_masterActorGid : m_actorLinkTargetGid);
 }
 
-const CGameActor* CRagEffect::ResolveDevotionTarget() const
+void CRagEffect::SetActorLinkTarget(u32 targetGid, u16 maxDistance)
 {
-    if (m_devotionTargetGid == 0) return nullptr;
-    if (g_world.m_player && (g_world.m_player->m_gid == m_devotionTargetGid
-        || g_session.m_aid == m_devotionTargetGid || g_session.m_gid == m_devotionTargetGid)) {
+    m_actorLinkTargetGid = targetGid;
+    m_actorLinkMaxDistance = maxDistance;
+}
+
+const CGameActor* CRagEffect::ResolveActorLinkTarget() const
+{
+    if (m_actorLinkTargetGid == 0) return nullptr;
+    if (g_world.m_player && (g_world.m_player->m_gid == m_actorLinkTargetGid
+        || g_session.m_aid == m_actorLinkTargetGid || g_session.m_gid == m_actorLinkTargetGid)) {
         return g_world.m_player;
     }
     if (const CGameMode* mode = g_modeMgr.GetCurrentGameMode()) {
-        const auto it = mode->m_runtimeActors.find(m_devotionTargetGid);
+        const auto it = mode->m_runtimeActors.find(m_actorLinkTargetGid);
         if (it != mode->m_runtimeActors.end()) return it->second;
     }
     return nullptr;
@@ -5186,7 +5193,7 @@ void CRagEffect::ApplySkillLevelTint(int level)
 
 void CRagEffect::DetachFromMaster(CRenderObject* knownMaster)
 {
-    if (IsSkillUnitArea() || m_type == kRagEffectDevotionLink || m_type == kRagEffectMagicCell
+    if (IsSkillUnitArea() || m_handler == Handler::ActorLink || m_type == kRagEffectMagicCell
         || IsFreezeStatusLoop() || IsSphereStatusEffect()) Cancel();
     for (auto& component : m_componentEffects) {
         component->DetachFromMaster(knownMaster);
@@ -5240,8 +5247,8 @@ void CRagEffect::OnActorDeleted(const CGameActor* actor)
 
     if (m_castingTargetGid != 0 && actor->m_gid == m_castingTargetGid) Cancel();
 
-    if (m_type == kRagEffectDevotionLink
-        && (actor->m_gid == m_devotionTargetGid || actor == ResolveDevotionTarget())) Cancel();
+    if (m_handler == Handler::ActorLink
+        && (actor->m_gid == m_actorLinkTargetGid || actor == ResolveActorLinkTarget())) Cancel();
 
     if (m_masterIsActor && actor->m_gid == m_masterActorGid) {
         DetachFromMaster(const_cast<CGameActor*>(actor));
@@ -7367,7 +7374,7 @@ u8 CRagEffect::OnProcess()
         const auto* actor = dynamic_cast<const CGameActor*>(ResolveCurrentMaster());
         return g_session.m_isEffectOn && actor && actor->IsMagicCellStatusActive() ? 1 : 0;
     }
-    if (m_handler == Handler::DevotionLink) return ResolveCurrentMaster() ? 1 : 0;
+    if (m_handler == Handler::ActorLink) return ResolveCurrentMaster() ? 1 : 0;
     if (m_castEndTick != 0 && static_cast<s32>(timeGetTime() - m_castEndTick) >= 0) return 0;
     if (m_startDelayMs > 0) {
         if (timeGetTime() - m_lastProcessTick < m_startDelayMs) return 1;
@@ -7862,7 +7869,7 @@ void CRagEffect::SendMsg(CGameObject*, int msg, msgparam_t par1, msgparam_t, msg
         StopPresentationSoundLoop();
         if (m_handler == Handler::BodyBurst
             || m_handler == Handler::GrandCross
-            || m_handler == Handler::DevotionLink
+            || m_handler == Handler::ActorLink
             || m_handler == Handler::SonicWave
             || m_handler == Handler::SpriteFlash
             || m_handler == Handler::SpriteGlow || m_handler == Handler::CastCone
@@ -8674,18 +8681,26 @@ void CRagEffect::RenderDirectionalStr(matrix* viewMatrix)
     }
 }
 
-void CRagEffect::RenderDevotionLink(const matrix& viewMatrix)
+void CRagEffect::RenderActorLink(const matrix& viewMatrix)
 {
     if (!g_session.m_isEffectOn) return;
     const auto* caster = dynamic_cast<const CGameActor*>(ResolveCurrentMaster());
-    const CGameActor* target = ResolveDevotionTarget();
+    const CGameActor* target = ResolveActorLinkTarget();
     if (!caster || !target || !caster->m_isVisible || !target->m_isVisible
         || !caster->m_isVisibleBody || !target->m_isVisibleBody) return;
+    const bool marionette = m_type == kRagEffectMarionetteLink;
+    if (marionette) {
+        // Skill notifications can arrive before the receiver knows both actors' positions.
+        const CGameMode* mode = g_modeMgr.GetCurrentGameMode();
+        if (!mode || caster->m_stateId == kGameActorDeathStateId || target->m_stateId == kGameActorDeathStateId
+            || (caster != g_world.m_player && !mode->m_actorPosList.count(caster->m_gid))
+            || (target != g_world.m_player && !mode->m_actorPosList.count(target->m_gid))) return;
+    }
     const float cellSize = static_cast<float>(g_world.m_attr ? g_world.m_attr->m_zoom : 5);
-    // The server supplies a cell range, measured on the square movement grid.
+    // Link range is measured on the square movement grid.
     const float distance = (std::max)(std::fabs(caster->m_pos.x - target->m_pos.x),
         std::fabs(caster->m_pos.z - target->m_pos.z));
-    if (m_devotionMaxDistance != 0 && distance > (m_devotionMaxDistance + 0.5f) * cellSize) return;
+    if (m_actorLinkMaxDistance != 0 && distance > (m_actorLinkMaxDistance + 0.5f) * cellSize) return;
     vector3d start = caster->m_pos;
     vector3d end = target->m_pos;
     start.y -= 5.0f;
@@ -8751,17 +8766,19 @@ void CRagEffect::RenderDevotionLink(const matrix& viewMatrix)
             g_renderer.AddRP(face, 1, true);
         }
     };
-    // Blue halo, luminous blue band, and a narrow white core share actor depth.
-    drawBand(halfWidth * 2.4f, RGB(64, 128, 255), 0.6f);
-    drawBand(halfWidth, RGB(112, 196, 255), 0.9f);
-    drawBand(halfWidth * 0.45f, RGB(224, 246, 255), 1.0f);
+    const COLORREF halo = marionette ? RGB(255, 48, 168) : RGB(64, 128, 255);
+    const COLORREF band = marionette ? RGB(255, 128, 192) : RGB(112, 196, 255);
+    const COLORREF core = marionette ? RGB(255, 212, 240) : RGB(224, 246, 255);
+    drawBand(halfWidth * 2.4f, halo, 0.6f);
+    drawBand(halfWidth, band, 0.9f);
+    drawBand(halfWidth * 0.45f, core, 1.0f);
 
     if (length < 16.0f) return;
     const float timePhase = static_cast<float>(now % 2400u) / 2400.0f;
     const vector3d delta = AddVec3(end, ScaleVec3(start, -1.0f));
     for (int i = 0; i < 3; ++i) {
         const float phase = WrapUnit(timePhase + static_cast<float>(i) / 3.0f
-            + static_cast<float>(m_devotionTargetGid % 17u) / 17.0f);
+            + static_cast<float>(m_actorLinkTargetGid % 17u) / 17.0f);
         const float shimmer = std::sin(phase * kPi);
         tlvertex3d glint{};
         if (!ProjectPoint(AddVec3(start, ScaleVec3(delta, phase)), viewMatrix, &glint)) continue;
@@ -8769,8 +8786,7 @@ void CRagEffect::RenderDevotionLink(const matrix& viewMatrix)
         const float size = (std::min)(length * 0.2f,
             (std::max)(5.0f, ResolveEffectPixelRatio(glint) * 16.0f));
         const unsigned int color = PackColor(
-            static_cast<unsigned int>(visibility * shimmer * shimmer * 230.0f), RGB(224, 246, 255));
-        // Cross-shaped travelling highlights suggest a soft holy shimmer.
+            static_cast<unsigned int>(visibility * shimmer * shimmer * 230.0f), core);
         SubmitScreenQuad(glint, texture, 0.0f, 0.0f, size, size * 0.18f,
             color, D3DBLEND_ONE, glint.oow, 1, true);
         SubmitScreenQuad(glint, texture, 0.0f, 0.0f, size * 0.18f, size,
@@ -8815,7 +8831,7 @@ void CRagEffect::Render(matrix* viewMatrix)
     if (m_handler == Handler::SoulExchange) RenderSoulExchange(*viewMatrix);
     if (m_handler == Handler::FlameBreath) RenderFlameBreath(*viewMatrix);
     if (m_handler == Handler::GroundCircle) RenderGroundCircle(*viewMatrix);
-    if (m_handler == Handler::DevotionLink) RenderDevotionLink(*viewMatrix);
+    if (m_handler == Handler::ActorLink) RenderActorLink(*viewMatrix);
     if (m_handler == Handler::CastCone) RenderCastCone(*viewMatrix);
     if (m_handler == Handler::DanceRays) RenderDanceRays(*viewMatrix);
     if (m_handler == Handler::BloodsportMist) RenderStatusMist(*viewMatrix);

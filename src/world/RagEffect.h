@@ -98,6 +98,7 @@ constexpr int kRagEffectMaizeTrap = 50014;
 constexpr int kRagEffectVerdureTrap = 50015;
 constexpr int kRagEffectMilleniumShields = 50016; // Status-owned Holy Shield loop.
 constexpr int kRagEffectGospelArea = 50017; // Caster-owned visual, kept alive by Gospel units.
+constexpr int kRagEffectMarionetteLink = 50018;
 constexpr int kRagEffectDevotionLink = 50019; // Links from the server's ZC_DEVOTIONLIST.
 // Shared with Frost Diver's target effects in skill_presentation.lua.
 constexpr int kRagEffectFrozenWater = 50025;
@@ -214,7 +215,8 @@ public:
     bool IsDevotionLinkFrom(u32 casterGid) const;
     bool IsDevotionLinkFor(u32 casterGid, u32 targetGid) const;
     bool IsDevotionLinkTo(const CGameActor* target) const;
-    void SetDevotionTarget(u32 targetGid, u16 maxDistance);
+    bool IsMarionetteLinkEndpoint(u32 actorGid, bool caster) const;
+    void SetActorLinkTarget(u32 targetGid, u16 maxDistance);
     void SetLooping(bool looping);
     void LimitToSingleStrPlayback();
     void SetFreezeStatusLoop();
@@ -285,8 +287,8 @@ private:
     CTexture* m_presentationTexture = nullptr;
     vector3d m_grandCrossOrigin{};
     CTexture* m_grandCrossSparkleTexture = nullptr;
-    u32 m_devotionTargetGid = 0;
-    u16 m_devotionMaxDistance = 0;
+    u32 m_actorLinkTargetGid = 0;
+    u16 m_actorLinkMaxDistance = 0;
     CTexture* m_sonicWaveTrailTexture = nullptr;
     vector3d m_sonicWaveStartPos{};
     vector3d m_sonicWaveEndPos{};
@@ -329,7 +331,7 @@ private:
         StealthFieldFog,
         JumpKick,
         GroundSurface,
-        DevotionLink,
+        ActorLink,
         Sprite,
         Entry2,
         JobLevelUp50,
@@ -397,8 +399,8 @@ private:
     void RenderMagicCell(const matrix& viewMatrix);
     void RenderStealthFieldFog(const matrix& viewMatrix);
     void RenderRecoverySparkles(const matrix& viewMatrix);
-    void RenderDevotionLink(const matrix& viewMatrix);
-    const CGameActor* ResolveDevotionTarget() const;
+    void RenderActorLink(const matrix& viewMatrix);
+    const CGameActor* ResolveActorLinkTarget() const;
     CRenderObject* ResolveCurrentMaster() const;
     CRenderObject* ResolveActorByGid(u32 actorGid) const;
     CAbleToMakeEffect* ResolveCurrentEffectOwner() const;

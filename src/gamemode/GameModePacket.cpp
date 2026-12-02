@@ -93,6 +93,11 @@ constexpr u16 kSkillIdElementalWindSlash = 8434;
 constexpr u16 kSkillIdElementalEarthSpike = 8439;
 constexpr u16 kSkillIdFalconry = 919;
 constexpr u16 kSkillIdBookRead = 5078;
+constexpr u16 kSkillIdMarionetteControl = 396;
+constexpr u16 kSkillIdWindmillPoem = 2381;
+constexpr int kStatusTypeMarionetteCaster = 121; // EFST_MARIONETTE_MASTER
+constexpr int kStatusTypeMarionetteTarget = 122; // EFST_MARIONETTE
+constexpr u16 kMarionetteLinkRangeCells = 11;
 
 PendingDisconnectAction g_pendingDisconnectAction = PendingDisconnectAction::None;
 u32 g_lastLocalLevelUpEffectId = 0;
@@ -508,7 +513,10 @@ constexpr u32 kNotifyEffectBaseLevelUpSuperNovice = 7;
 constexpr u32 kNotifyEffectJobLevelUpSuperNovice = 8;
 constexpr u32 kNotifyEffectBaseLevelUpTaekwon = 9;
 constexpr u16 kSkillIdHeal = 28;
+constexpr u16 kSkillIdSpearCannon = 59;
 constexpr u16 kSkillIdGrimtooth = 137;
+constexpr u16 kSkillIdShieldBoomerang = 251;
+constexpr u16 kSkillIdMagicTomahawk = 337;
 constexpr u16 kSkillIdShieldChain = 860;
 constexpr u16 kSkillIdShieldChainAttack = 946;
 constexpr u16 kSkillIdShieldSlam = 947;
@@ -960,8 +968,25 @@ void HandleIgnorePacket(CGameMode&, const PacketView&)
 
 CGameActor* EnsureRuntimeActor(CGameMode& mode, u32 gid, bool preferPc);
 
+void CancelMarionetteLinks(CGameMode& mode, u32 actorId, bool caster)
+{
+    if (!mode.m_world || actorId == 0) return;
+
+    const CGameActor* actor = ResolveNotifyEffectActor(mode, actorId);
+    const u32 gid = actor ? actor->m_gid : actorId;
+    for (CGameObject* object : mode.m_world->m_gameObjectList) {
+        auto* effect = dynamic_cast<CRagEffect*>(object);
+        if (effect && effect->IsMarionetteLinkEndpoint(gid, caster)) effect->Cancel();
+    }
+}
+
 void ApplyStatusChangePacket(CGameMode& mode, int statusType, u32 actorId, bool active, u32 remainingMs, int value1 = 0)
 {
+    // Marionette's timed status reports the interval between server range checks.
+    if (!active && (statusType == kStatusTypeMarionetteCaster || statusType == kStatusTypeMarionetteTarget)) {
+        CancelMarionetteLinks(mode, actorId, statusType == kStatusTypeMarionetteCaster);
+    }
+
     const bool sphereStatus = statusType >= kStatusTypeSphere1 && statusType <= kStatusTypeSphere4;
     const int songStatusIndex = CGameActor::FindSongStatusIndex(statusType);
     const int sphereCastLevel = sphereStatus && active && IsLocalActorId(actorId)
@@ -970,7 +995,7 @@ void ApplyStatusChangePacket(CGameMode& mode, int statusType, u32 actorId, bool 
     // status icons belong in the UI.
     if ((statusType == kStatusTypeFrenzy || statusType == kStatusTypeBloodsport
             || statusType == kStatusTypeMilleniumShields || statusType == kStatusTypeEnergyCoat
-            || sphereStatus || songStatusIndex >= 0) && actorId != 0) {
+            || statusType == kStatusTypeCamouflage || sphereStatus || songStatusIndex >= 0) && actorId != 0) {
         CGameActor* actor = ResolveNotifyEffectActor(mode, actorId);
         // The local bootstrap creates a CPlayer; do not replace it with a generic
         // placeholder if the status arrives first. Its icon retains the status.
@@ -980,7 +1005,10 @@ void ApplyStatusChangePacket(CGameMode& mode, int statusType, u32 actorId, bool 
             else if (statusType == kStatusTypeBloodsport) actor->SetBloodsportStatus(active, remainingMs);
             else if (statusType == kStatusTypeEnergyCoat) actor->SetEnergyCoatStatus(active, remainingMs);
             else if (statusType == kStatusTypeMilleniumShields) actor->SetMilleniumShieldsStatus(active, remainingMs);
-            else if (songStatusIndex >= 0) {
+            else if (statusType == kStatusTypeCamouflage) {
+                // Camouflage's status snapshot can report the next upkeep tick.
+                actor->m_camouflageStatusActive = active;
+            } else if (songStatusIndex >= 0) {
                 actor->SetSongStatus(songStatusIndex, active, remainingMs,
                     mode.m_mapLoadingStage == CGameMode::MapLoading_None);
             } else {
@@ -1164,11 +1192,11 @@ void HandleElementalInfo(CGameMode& mode, const PacketView& packet)
     const u32 gid = ReadLE32(packet.data + 2);
     if (const CGameActor* actor = ResolveNotifyEffectActor(mode, gid); actor && actor->m_isElementalDeathCorpse) return;
     if (mode.m_ownedElementalGid != 0 && mode.m_ownedElementalGid != gid) {
-        mode.m_elementalVitals.erase(mode.m_ownedElementalGid);
+        mode.m_companionVitals.erase(mode.m_ownedElementalGid);
     }
     mode.m_ownedElementalGid = gid;
     if (gid == 0) return;
-    mode.m_elementalVitals[gid] = { g_session.m_aid != 0 ? g_session.m_aid : g_session.m_gid,
+    mode.m_companionVitals[gid] = { g_session.m_aid != 0 ? g_session.m_aid : g_session.m_gid,
         ReadLE32(packet.data + 6), ReadLE32(packet.data + 10),
         ReadLE32(packet.data + 14), ReadLE32(packet.data + 18) };
     DbgLog("[GameMode] elemental info gid=%u hp=%u/%u sp=%u/%u\n", gid,
@@ -1179,8 +1207,8 @@ void HandleElementalInfo(CGameMode& mode, const PacketView& packet)
 void HandleElementalStatus(CGameMode& mode, const PacketView& packet)
 {
     if (!packet.data || packet.packetLength < 8) return;
-    const auto it = mode.m_elementalVitals.find(mode.m_ownedElementalGid);
-    if (it == mode.m_elementalVitals.end()) return;
+    const auto it = mode.m_companionVitals.find(mode.m_ownedElementalGid);
+    if (it == mode.m_companionVitals.end()) return;
     const u32 value = ReadLE32(packet.data + 4);
     switch (ReadLE16(packet.data + 2)) {
     case 5: it->second.hp = value; break;
@@ -1190,21 +1218,21 @@ void HandleElementalStatus(CGameMode& mode, const PacketView& packet)
     }
 }
 
-void HandleFriendlyElementalVitals(CGameMode& mode, const PacketView& packet)
+void HandleFriendlyCompanionVitals(CGameMode& mode, const PacketView& packet)
 {
     if (!packet.data || packet.packetLength < 26) return;
     const u32 gid = ReadLE32(packet.data + 2);
     const u32 ownerAid = ReadLE32(packet.data + 6);
     if (gid == 0 || ownerAid == 0) return;
     if (const CGameActor* actor = ResolveNotifyEffectActor(mode, gid); actor && actor->m_isElementalDeathCorpse) return;
-    mode.m_elementalVitals[gid] = { ownerAid,
+    mode.m_companionVitals[gid] = { ownerAid,
         ReadLE32(packet.data + 10), ReadLE32(packet.data + 14),
         ReadLE32(packet.data + 18), ReadLE32(packet.data + 22) };
 }
 
 u16 ResolveActiveElementalTintLevel(const CGameMode& mode, const CGameActor& caster)
 {
-    for (const auto& [gid, vitals] : mode.m_elementalVitals) {
+    for (const auto& [gid, vitals] : mode.m_companionVitals) {
         if (vitals.ownerAid != caster.m_gid
             && !(IsLocalActorId(caster.m_gid) && IsLocalActorId(vitals.ownerAid))) {
             continue;
@@ -3681,7 +3709,7 @@ bool IsSameMapAlreadyLoaded(const CGameMode& mode, const MapChangeInfo& info)
 void PrepareSameMapWarpReuse(CGameMode& mode)
 {
     mode.ReleaseHeldAttack();
-    mode.m_elementalVitals.clear();
+    mode.m_companionVitals.clear();
     mode.m_ownedElementalGid = 0;
     CPlayer* const player = mode.m_world ? mode.m_world->m_player : nullptr;
     if (!player) {
@@ -5680,13 +5708,20 @@ void StartSkillSourceAnimation(CGameActor* actor, const vector3d* targetPos, int
     }
 
     if (packetInfo.launchUseSkill) {
-        if ((skillId == 59 || skillId == 251) && targetPos && (!targetActor || targetActor != actor)) {
+        if ((skillId == kSkillIdSpearCannon || skillId == kSkillIdShieldBoomerang
+                || skillId == kSkillIdMagicTomahawk) && targetPos && (!targetActor || targetActor != actor)) {
             // Delay release to align the projectile's flight with the action's impact.
-            const float travelFrames = (skillId == 251 ? 280.0f : 180.0f) / 24.0f;
-            const float impactFrames = static_cast<float>(ResolveAttackImpactDelayMs(*actor)) / 24.0f;
-            g_world.SpawnProjectileEffect(actor->m_pos, *targetPos,
-                targetActor ? targetActor->m_gid : 0,
-                skillId == 251 ? WorldProjectileVisual::Shield : WorldProjectileVisual::Spear, travelFrames,
+            const bool isSpear = skillId == kSkillIdSpearCannon;
+            float travelMs = isSpear ? 180.0f : 280.0f;
+            WorldProjectileVisual visual = isSpear ? WorldProjectileVisual::Spear : WorldProjectileVisual::Shield;
+            if (skillId == kSkillIdMagicTomahawk) {
+                visual = WorldProjectileVisual::MagicTomahawk;
+                travelMs = 600.0f;
+            }
+            const float travelFrames = travelMs / kWorldProjectileFrameMs;
+            const float impactFrames = static_cast<float>(ResolveAttackImpactDelayMs(*actor)) / kWorldProjectileFrameMs;
+            g_world.SpawnProjectileEffect(actor->m_pos, *targetPos, targetActor ? targetActor->m_gid : 0,
+                visual, travelFrames,
                 (std::max)(0.0f, impactFrames - travelFrames), actor->m_gid);
         } else if (skillId == kSkillIdMetallicSound && !presentation) {
             actor->LaunchEffect(kRagEffectMetallicSound, vector3d{}, 0.0f);
@@ -6218,6 +6253,7 @@ void HandleSkillCastAck(CGameMode& mode, const PacketView& packet)
 
     // A fresh acknowledgement re-arms only this skill, including instant casts.
     sourceActor->ResetSkillPresentationForCast(skillId);
+    if (skillId == kSkillIdWindmillPoem) sourceActor->m_windmillPoemSelfEffectPlayed = false;
 
     // Track Vigor even for instant casts: its effect notifications precede the
     // successful-use response. Bound the suppression if that response never arrives.
@@ -6641,6 +6677,29 @@ void HandleGroundSkillNotify(CGameMode& mode, const PacketView& packet)
         cellY);
 }
 
+CRagEffect* SpawnActorLink(CWorld& world, CGameActor& caster, int effectId)
+{
+    // Track links even with effects hidden so they return when effects are enabled.
+    auto* link = new CRagEffect();
+    link->Init(&caster, effectId, vector3d{});
+    world.m_gameObjectList.push_back(link);
+    caster.m_effectList.push_back(link);
+    return link;
+}
+
+void StartMarionetteLink(CWorld& world, CGameActor& caster, const CGameActor& target)
+{
+    if (caster.m_gid == 0 || target.m_gid == 0 || caster.m_gid == target.m_gid) return;
+
+    for (CRagEffect* effect : caster.m_effectList) {
+        if (!effect || !effect->IsMarionetteLinkEndpoint(caster.m_gid, true)) continue;
+        if (effect->IsMarionetteLinkEndpoint(target.m_gid, false)) return;
+        effect->Cancel();
+    }
+    SpawnActorLink(world, caster, kRagEffectMarionetteLink)
+        ->SetActorLinkTarget(target.m_gid, kMarionetteLinkRangeCells);
+}
+
 void HandleSkillNoDamageNotify(CGameMode& mode, const PacketView& packet)
 {
     if (!packet.data || packet.packetLength < 15) {
@@ -6661,8 +6720,8 @@ void HandleSkillNoDamageNotify(CGameMode& mode, const PacketView& packet)
         if (result != 0) {
             // This command's acknowledgement comes from the elemental itself.
             // Display the command on its summoner without replacing the elemental's insignia shout.
-            const auto owner = mode.m_elementalVitals.find(srcGid);
-            const u32 summonerGid = owner != mode.m_elementalVitals.end() ? owner->second.ownerAid
+            const auto owner = mode.m_companionVitals.find(srcGid);
+            const u32 summonerGid = owner != mode.m_companionVitals.end() ? owner->second.ownerAid
                 : (srcGid == mode.m_ownedElementalGid ? g_session.m_aid : srcGid);
             CGameActor* summoner = ResolveNotifyEffectActor(mode, summonerGid);
             if (summoner && summoner->m_objectType != 10) {
@@ -6675,6 +6734,9 @@ void HandleSkillNoDamageNotify(CGameMode& mode, const PacketView& packet)
 
     CGameActor* sourceActor = srcGid != 0 ? ResolveCombatActor(mode, srcGid, true) : nullptr;
     CGameActor* targetActor = ResolveCombatActor(mode, dstGid, true);
+    if (skillId == kSkillIdMarionetteControl && result != 0 && mode.m_world && sourceActor && targetActor) {
+        StartMarionetteLink(*mode.m_world, *sourceActor, *targetActor);
+    }
     const UseSkillPacketInfo packetInfo = ResolveUseSkillPacketInfo(skillId);
     const u32 now = timeGetTime();
     if (sourceActor && skillId == kSkillIdSpellFist && result != 0) {
@@ -6787,9 +6849,12 @@ void HandleSkillNoDamageNotify(CGameMode& mode, const PacketView& packet)
         EmitRecoveryNumber(sourceActor, targetActor, levelOrAmount, kRecoverySpNumberColor, numberDelayMs);
         targetActor->LaunchEffect(332, vector3d{}, 0.0f);
     } else if (targetActor && result != 0 && FindSkillPresentation(skillId)) {
+        // The party iteration includes the caster, who also gets a final confirmation.
+        const bool repeatedWindmillPoemSelfNotify = skillId == kSkillIdWindmillPoem && sourceActor == targetActor
+            && std::exchange(targetActor->m_windmillPoemSelfEffectPlayed, true);
         // Elemental attack notifications target the summoner; their damage packets
         // identify the victim. Soul Burn also supplies its target effects with damage.
-        if (skillId != kSkillIdSoulBurn
+        if (!repeatedWindmillPoemSelfNotify && skillId != kSkillIdSoulBurn
             && skillId != kSkillIdFalconBlitzBeat && skillId != kSkillIdFalconAssaultAttack
             && skillId != kSkillIdElementalIcicle
             && skillId != kSkillIdElementalFireball && skillId != kSkillIdElementalInferno
@@ -7135,14 +7200,9 @@ void HandleDevotionList(CGameMode& mode, const PacketView& packet)
             }
         }
         if (!link) {
-            // Retain authoritative links while /effect is off; rendering checks
-            // visibility, so switching effects back on restores active links.
-            link = new CRagEffect();
-            link->Init(caster, kRagEffectDevotionLink, vector3d{});
-            mode.m_world->m_gameObjectList.push_back(link);
-            caster->m_effectList.push_back(link);
+            link = SpawnActorLink(*mode.m_world, *caster, kRagEffectDevotionLink);
         }
-        link->SetDevotionTarget(targetGid, maxDistance);
+        link->SetActorLinkTarget(targetGid, maxDistance);
     }
     DbgLog("[SkillPresentation] devotion list caster=%u range=%u targets=%u,%u,%u,%u,%u\n",
         sourceGid, maxDistance, targets[0], targets[1], targets[2], targets[3], targets[4]);
@@ -7703,7 +7763,7 @@ void BeginElementalDeathCorpse(CGameMode& mode, CGameActor& actor, u32 gid)
     actor.SetState(kGameActorDeathStateId);
     actor.m_willBeDead = 1;
     actor.m_shouldAddPickInfo = 0;
-    if (auto vitals = mode.m_elementalVitals.find(gid); vitals != mode.m_elementalVitals.end()) {
+    if (auto vitals = mode.m_companionVitals.find(gid); vitals != mode.m_companionVitals.end()) {
         vitals->second.hp = 0;
         vitals->second.sp = 0;
     }
@@ -7717,7 +7777,7 @@ void BeginElementalDeathCorpse(CGameMode& mode, CGameActor& actor, u32 gid)
 
 void BeginSummonerElementalDeaths(CGameMode& mode, u32 ownerGid)
 {
-    for (const auto& [gid, vitals] : mode.m_elementalVitals) {
+    for (const auto& [gid, vitals] : mode.m_companionVitals) {
         if (vitals.ownerAid != ownerGid
             && !(IsLocalPlayerActor(mode, ownerGid) && IsLocalPlayerActor(mode, vitals.ownerAid))) continue;
         if (CGameActor* actor = FindRuntimeActorForVanish(mode, gid); actor && actor->m_objectType == 10) {
@@ -8845,7 +8905,7 @@ bool ShouldIgnoreRedundantLocalFixPosition(const CGameActor& actor, int tileX, i
 
 void RemoveRuntimeActor(CGameMode& mode, u32 gid)
 {
-    mode.m_elementalVitals.erase(gid);
+    mode.m_companionVitals.erase(gid);
     if (mode.m_ownedElementalGid == gid) mode.m_ownedElementalGid = 0;
     mode.m_actorPosList.erase(gid);
     mode.m_aidList.erase(gid);
@@ -10008,8 +10068,8 @@ void HandleActorVanish(CGameMode& mode, const PacketView& packet)
     if (CGameActor* actor = FindRuntimeActorForVanish(mode, gid); actor && reason == 0) {
         if (actor->m_isElementalDeathCorpse) {
             retainElemental = true;
-        } else if (const auto vitals = mode.m_elementalVitals.find(gid);
-            vitals != mode.m_elementalVitals.end() && actor->m_objectType == 10) {
+        } else if (const auto vitals = mode.m_companionVitals.find(gid);
+            vitals != mode.m_companionVitals.end() && actor->m_objectType == 10) {
             if (IsElementalOwnerDead(mode, vitals->second.ownerAid)) {
                 BeginElementalDeathCorpse(mode, *actor, gid);
             } else if (actor->m_elementalRemoveAfterTick == 0) {
@@ -10022,7 +10082,7 @@ void HandleActorVanish(CGameMode& mode, const PacketView& packet)
         }
     }
     if (!retainElemental) {
-        mode.m_elementalVitals.erase(gid);
+        mode.m_companionVitals.erase(gid);
         if (mode.m_ownedElementalGid == gid) mode.m_ownedElementalGid = 0;
     }
     DbgLog("[GameMode] vanish gid=%u reason=%u\n", gid, static_cast<unsigned int>(reason));
@@ -10091,8 +10151,8 @@ void CleanupPendingActorDespawns(CGameMode& mode)
         }
 
         if (actor->m_elementalRemoveAfterTick != 0 && !actor->m_isElementalDeathCorpse) {
-            const auto vitals = mode.m_elementalVitals.find(gid);
-            if (vitals != mode.m_elementalVitals.end() && IsElementalOwnerDead(mode, vitals->second.ownerAid)) {
+            const auto vitals = mode.m_companionVitals.find(gid);
+            if (vitals != mode.m_companionVitals.end() && IsElementalOwnerDead(mode, vitals->second.ownerAid)) {
                 BeginElementalDeathCorpse(mode, *actor, gid);
             } else {
                 if (static_cast<s32>(now - actor->m_elementalRemoveAfterTick) >= 0) expiredActors.push_back(gid);
@@ -10582,7 +10642,7 @@ void RegisterDefaultGameModePacketHandlers(CGameModePacketRouter& router)
     router.Register(0x0147, HandleAutoRunSkill);
     router.Register(0x081D, HandleElementalInfo);
     router.Register(0x081E, HandleElementalStatus);
-    router.Register(0x7F12, HandleFriendlyElementalVitals);
+    router.Register(0x7F12, HandleFriendlyCompanionVitals);
     router.Register(0x017B, HandleItemCompositionList);
     router.Register(0x0177, HandleItemIdentifyList);
     router.Register(0x017D, HandleItemCompositionAck);

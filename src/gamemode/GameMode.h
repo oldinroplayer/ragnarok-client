@@ -23,7 +23,7 @@ struct CellPos {
     int x, y;
 };
 
-struct ElementalVitals {
+struct CompanionVitals {
     u32 ownerAid = 0;
     u32 hp = 0;
     u32 maxHp = 0;
@@ -185,7 +185,7 @@ public:
     std::map<u32, int> m_guildMemberStatusCache;
     std::map<u32, CellPos> m_actorPosList;
     std::map<u32, CGameActor*> m_runtimeActors;
-    std::map<u32, ElementalVitals> m_elementalVitals;
+    std::map<u32, CompanionVitals> m_companionVitals;
     u32 m_ownedElementalGid = 0;
     std::map<u32, GroundItemState> m_groundItemList;
     std::list<u32> m_pickupReqItemNaidList;

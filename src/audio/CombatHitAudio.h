@@ -198,6 +198,10 @@ inline std::array<const char*, 3> CombatHitWaves(const CombatHitAudio& hit,
     std::uint32_t randomValue, std::uint16_t skillId = 0)
 {
     if (hit.waveOverride) return { hit.waveOverride, nullptr, nullptr };
+    if (skillId == kSkillIdMetallicSound || skillId == kSkillIdMetallicFury
+        || skillId == kSkillIdReverberation) {
+        return { CombatElementWave(0), nullptr, nullptr };
+    }
     // Great Echo has its own presentation and consumes no arrows.
     if (skillId == kGreatEchoSkillId) return {};
     if (UsesRangedInstrumentSkillImpact(skillId, hit)) {

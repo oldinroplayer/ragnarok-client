@@ -30,6 +30,7 @@ enum class TextureLoadMode {
     ColorKey,
     BlackKey,
     MagentaMask,
+    MagentaSilhouette,
 };
 
 DWORD FloatToRenderStateBits(float value)
@@ -591,13 +592,15 @@ unsigned int ShiftColorHue(unsigned int color, int hueShiftDegrees, int saturati
 CTexture* LoadManagedTexture(CTexMgr& texMgr, const char* name, TextureLoadMode mode,
     int hueShiftDegrees = 0, int saturationPercent = 100) {
     const std::string baseName = name ? name : "";
+    const bool silhouette = mode == TextureLoadMode::MagentaSilhouette;
+    const bool magentaMask = mode == TextureLoadMode::MagentaMask || silhouette;
     const char* cachePrefix = mode == TextureLoadMode::BlackKey
         ? "@bk:"
-        : (mode == TextureLoadMode::MagentaMask ? "@mk:" : "@ck:");
+        : (magentaMask ? "@mk:" : "@ck:");
     const char* modeName = mode == TextureLoadMode::BlackKey
         ? "blackkey"
-        : (mode == TextureLoadMode::MagentaMask ? "masked" : "colorkey");
-    std::string cacheKey = std::string(cachePrefix) + baseName;
+        : (magentaMask ? "masked" : "colorkey");
+    std::string cacheKey = std::string(silhouette ? "@sil:" : cachePrefix) + baseName;
     const int hue = (hueShiftDegrees % 360 + 360) % 360;
     const int saturation = (std::clamp)(saturationPercent, 0, 100);
     if (hue != 0 || saturation != 100) {
@@ -669,12 +672,15 @@ CTexture* LoadManagedTexture(CTexMgr& texMgr, const char* name, TextureLoadMode 
         }
         textureData = transformedPixels.data();
         skipColorKey = true;
-    } else if (mode == TextureLoadMode::MagentaMask) {
+    } else if (magentaMask) {
         const size_t pixelCount = static_cast<size_t>(bitmap->m_width) * static_cast<size_t>(bitmap->m_height);
         transformedPixels.assign(textureData, textureData + pixelCount);
         for (unsigned int& pixel : transformedPixels) {
             if (IsMaskedMagentaPixel(pixel)) {
                 pixel = 0x00000000u;
+            }
+            if (silhouette) {
+                pixel |= 0x00FFFFFFu;
             }
         }
         textureData = transformedPixels.data();
@@ -754,6 +760,10 @@ CTexture* CTexMgr::GetTexture(const char* name, bool b) {
 
 CTexture* CTexMgr::GetMaskedTexture(const char* name) {
     return LoadManagedTexture(*this, name, TextureLoadMode::MagentaMask);
+}
+
+CTexture* CTexMgr::GetMaskedSilhouetteTexture(const char* name) {
+    return LoadManagedTexture(*this, name, TextureLoadMode::MagentaSilhouette);
 }
 
 CTexture* CTexMgr::GetHueShiftedTexture(const char* name, int hueShiftDegrees, int saturationPercent) {
