@@ -339,6 +339,8 @@ bool ReadEffect(lua_State* state, int table, SkillEffectPresentation& effect, st
     if (!lua_istable(state, table)
         || !ReadBoolean(state, table, "loop", effect.loop, error)
         || !ReadInteger(state, table, "play_count", effect.playCount, error)
+        || !ReadInteger(state, table, "start_frame", effect.startFrame, error)
+        || !ReadInteger(state, table, "end_frame", effect.endFrame, error)
         || !ReadInteger(state, table, "fade_out_frame", effect.fadeOutFrame, error)
         || !ReadInteger(state, table, "fade_out_frames", effect.fadeOutFrames, error)
         || !ReadBoolean(state, table, "replay_wav", effect.replayWav, error)
@@ -366,6 +368,14 @@ bool ReadEffect(lua_State* state, int table, SkillEffectPresentation& effect, st
     }
     if (effect.playCount < 1 || (effect.loop && effect.playCount > 1)) {
         error = "play_count must be positive and cannot exceed 1 with loop = true";
+        return false;
+    }
+    if (effect.startFrame < 0) {
+        error = "expected a nonnegative start_frame";
+        return false;
+    }
+    if (effect.endFrame >= 0 && effect.endFrame <= effect.startFrame) {
+        error = "end_frame must follow start_frame";
         return false;
     }
     if (effect.fadeOutFrames < 0 || ((effect.fadeOutFrame >= 0) != (effect.fadeOutFrames > 0))
@@ -425,6 +435,11 @@ bool ReadEffect(lua_State* state, int table, SkillEffectPresentation& effect, st
     }
     if (effect.playCount > 1 && !renderer.empty() && renderer != "str" && renderer != "directional_str") {
         error = "play_count requires an STR renderer";
+        return false;
+    }
+    if ((effect.startFrame > 0 || effect.endFrame >= 0) && !renderer.empty()
+        && renderer != "str" && renderer != "directional_str") {
+        error = "start_frame and end_frame require an STR renderer";
         return false;
     }
     if (effect.fadeOutFrame >= 0 && !renderer.empty() && renderer != "str" && renderer != "directional_str") {

@@ -35,6 +35,12 @@ constexpr float kPi = 3.14159265f;
 constexpr float kEffectTickMs = 24.0f;
 constexpr float kEffectPixelRatioScale = 0.14285715f;
 constexpr float kEffectSpriteDepthBias = 0.0002f;
+constexpr int kLeaderOfThePackWolfCount = 4;
+constexpr u32 kLeaderOfThePackDurationMs = 7000;
+constexpr float kLeaderOfThePackRadiusCells = 4.0f;
+// GRF keys use the original CP949 bytes for the monster directory and warg name.
+constexpr char kWargActPath[] = "data\\sprite\\\270\363\275\272\305\315\\\277\366\261\327.act";
+constexpr char kWargSprPath[] = "data\\sprite\\\270\363\275\272\305\315\\\277\366\261\327.spr";
 constexpr char kEmotionActPath[] = "data\\sprite\\\300\314\306\321\306\256\\emotion.act";
 constexpr char kEmotionSprPath[] = "data\\sprite\\\300\314\306\321\306\256\\emotion.spr";
 // ZC_EMOTION types map to ACT actions through the asset's EmotionList.lub.
@@ -4069,7 +4075,7 @@ void CRagEffect::InitEZ2STRFrame()
 {
     m_iCurLayer = 0;
     // EF_LIGHTNING's first 35 frames are empty; start at its first animation key.
-    m_stateCnt = m_type == 29 ? 35 : 0;
+    m_stateCnt = m_type == 29 && m_strStartFrame == 0 && m_strEndFrame < 0 ? 35 : 0;
     m_cEndLayer = m_aniClips ? m_aniClips->cLayer : 0;
     if (m_aniClips && m_aniClips->cLayer > 0 && m_aniClips->aLayer[0].cAniKey == 0) {
         m_cEndLayer = m_aniClips->cLayer - 1;
@@ -4084,15 +4090,17 @@ void CRagEffect::InitEZ2STRFrame()
 
 int CRagEffect::GetStrFrameCount() const
 {
-    const int frameCount = m_aniClips ? m_aniClips->cFrame : 0;
-    return m_strFadeOutFrame >= 0
-        ? (std::min)(frameCount, m_strFadeOutFrame + m_strFadeOutFrames) : frameCount;
+    int endFrame = m_aniClips ? m_aniClips->cFrame : 0;
+    if (m_strEndFrame >= 0) endFrame = (std::min)(endFrame, m_strEndFrame);
+    if (m_strFadeOutFrame >= 0) endFrame = (std::min)(endFrame, m_strFadeOutFrame + m_strFadeOutFrames);
+    return (std::max)(0, endFrame - m_strStartFrame);
 }
 
 bool CRagEffect::ProcessEZ2STR()
 {
     m_isLayerDrawn.fill(0);
-    if (!m_aniClips || m_aniClips->cFrame <= 0) return false;
+    const int frameCount = GetStrFrameCount();
+    if (frameCount == 0) return false;
 
     int animationFrame = m_stateCnt;
     if (IsSphereStatusEffect() && m_aniClips->nFPS > 0) {
@@ -4100,11 +4108,13 @@ bool CRagEffect::ProcessEZ2STR()
         // authored orbiting spheres apart even after effects are recreated.
         const int slot = m_type - kRagEffectSphereSlotFirst;
         const int slotCount = kRagEffectSphereSlotLast - kRagEffectSphereSlotFirst + 1;
+        const int orbitFrameCount = m_strEndFrame >= 0 ? frameCount : m_aniClips->cFrame - m_strStartFrame;
         const auto sharedFrame = static_cast<std::uint64_t>(timeGetTime()) * m_aniClips->nFPS / 1000u;
-        const int phaseFrames = slot * m_aniClips->cFrame / slotCount;
-        animationFrame = static_cast<int>((sharedFrame + phaseFrames) % m_aniClips->cFrame);
+        const int phaseFrames = slot * orbitFrameCount / slotCount;
+        animationFrame = static_cast<int>((sharedFrame + phaseFrames) % orbitFrameCount);
     }
-    if (animationFrame >= GetStrFrameCount()) return false;
+    if (animationFrame >= frameCount) return false;
+    animationFrame += m_strStartFrame;
 
     for (int layerIndex = 0; layerIndex < m_aniClips->cLayer; ++layerIndex) {
         const KAC_LAYER& layer = m_aniClips->aLayer[static_cast<size_t>(layerIndex)];
@@ -4332,6 +4342,8 @@ void CRagEffect::Init(CRenderObject* master, int effectId, const vector3d& delta
     m_strTravelOffsetYPx = 0.0f;
     m_strFrameIntervalMs = 0.0f;
     m_strPlaysRemaining = 1;
+    m_strStartFrame = 0;
+    m_strEndFrame = -1;
     m_strFadeOutFrame = -1;
     m_strFadeOutFrames = 0;
     m_presentationBottomEffect = false;
@@ -4405,6 +4417,8 @@ void CRagEffect::Init(CRenderObject* master, int effectId, const vector3d& delta
         m_presentationGroundPlane = presentation->groundPlane;
         m_presentationRotationSpeed = presentation->rotationSpeed;
         m_strPlaysRemaining = presentation->playCount;
+        m_strStartFrame = presentation->startFrame;
+        m_strEndFrame = presentation->endFrame;
         m_strFadeOutFrame = presentation->fadeOutFrame;
         m_strFadeOutFrames = presentation->fadeOutFrames;
         m_startDelayMs = static_cast<u32>(presentation->delayMs);
@@ -4487,9 +4501,10 @@ void CRagEffect::Init(CRenderObject* master, int effectId, const vector3d& delta
             m_presentationOffsetY = presentation->offsetY;
             LoadEzEffect(presentation->directionalStr.directions.front().strPath.c_str());
             InitEZ2STRFrame();
-            if (m_aniClips && m_aniClips->cFrame > 0 && m_aniClips->nFPS > 0) {
+            const int frameCount = GetStrFrameCount();
+            if (frameCount > 0 && m_aniClips->nFPS > 0) {
                 m_handler = Handler::EzStr;
-                m_duration = GetStrFrameCount() + 1;
+                m_duration = frameCount + 1;
                 m_tickCarryMs = 1000.0f / static_cast<float>(m_aniClips->nFPS);
                 m_pendingPresentationSound = presentation->directionalStr.wavPath;
                 if (presentation->replayWav) m_replayPresentationSound = m_pendingPresentationSound;
@@ -4501,9 +4516,9 @@ void CRagEffect::Init(CRenderObject* master, int effectId, const vector3d& delta
         m_presentationOffsetY = presentation->offsetY;
         LoadEzEffect(variant.strPath.c_str());
         InitEZ2STRFrame();
-        if (m_aniClips && m_aniClips->cFrame > 0 && m_aniClips->nFPS > 0) {
+        const int frameCount = GetStrFrameCount();
+        if (frameCount > 0 && m_aniClips->nFPS > 0) {
             m_handler = Handler::EzStr;
-            const int frameCount = GetStrFrameCount();
             m_strTravelMs = presentation->strTravelMs;
             m_strTravelFrames = presentation->strTravelFrames > 0
                 ? (std::min)(frameCount, presentation->strTravelFrames) : frameCount;
@@ -4520,15 +4535,18 @@ void CRagEffect::Init(CRenderObject* master, int effectId, const vector3d& delta
             auto component = std::make_unique<CRagEffect>();
             component->Init(master, -1, deltaPos);
             component->LoadEzEffect(strPath.c_str());
-            if (!component->m_aniClips || component->m_aniClips->cFrame <= 0 || component->m_aniClips->nFPS <= 0) {
-                DbgLog("[SkillPresentation] missing additional STR '%s'\n", strPath.c_str());
+            component->m_strStartFrame = m_strStartFrame;
+            component->m_strEndFrame = m_strEndFrame;
+            component->m_strFadeOutFrame = m_strFadeOutFrame;
+            component->m_strFadeOutFrames = m_strFadeOutFrames;
+            const int componentFrameCount = component->GetStrFrameCount();
+            if (componentFrameCount == 0 || component->m_aniClips->nFPS <= 0) {
+                DbgLog("[SkillPresentation] no playable frames in additional STR '%s'\n", strPath.c_str());
                 continue;
             }
             component->InitEZ2STRFrame();
             component->m_handler = Handler::EzStr;
-            component->m_strFadeOutFrame = m_strFadeOutFrame;
-            component->m_strFadeOutFrames = m_strFadeOutFrames;
-            component->m_duration = component->GetStrFrameCount() + 1;
+            component->m_duration = componentFrameCount + 1;
             component->m_tickCarryMs = 1000.0f / static_cast<float>(component->m_aniClips->nFPS);
             component->m_strPlaysRemaining = presentation->playCount;
             component->m_startDelayMs = m_startDelayMs;
@@ -4551,6 +4569,10 @@ void CRagEffect::Init(CRenderObject* master, int effectId, const vector3d& delta
     }
 
     switch (effectId) {
+    case kRagEffectLeaderOfThePack:
+        m_handler = Handler::LeaderOfThePack;
+        m_presentationStartTick = m_lastProcessTick;
+        break;
     case kRagEffectMagicCell:
         m_handler = Handler::MagicCell;
         m_presentationTexture = GetSoftDiscTexture();
@@ -5193,7 +5215,8 @@ void CRagEffect::ApplySkillLevelTint(int level)
 
 void CRagEffect::DetachFromMaster(CRenderObject* knownMaster)
 {
-    if (IsSkillUnitArea() || m_handler == Handler::ActorLink || m_type == kRagEffectMagicCell
+    if (IsSkillUnitArea() || m_handler == Handler::ActorLink || m_handler == Handler::LeaderOfThePack
+        || m_type == kRagEffectMagicCell
         || IsFreezeStatusLoop() || IsSphereStatusEffect()) Cancel();
     for (auto& component : m_componentEffects) {
         component->DetachFromMaster(knownMaster);
@@ -7375,6 +7398,7 @@ u8 CRagEffect::OnProcess()
         return g_session.m_isEffectOn && actor && actor->IsMagicCellStatusActive() ? 1 : 0;
     }
     if (m_handler == Handler::ActorLink) return ResolveCurrentMaster() ? 1 : 0;
+    if (m_handler == Handler::LeaderOfThePack) return ProcessLeaderOfThePack();
     if (m_castEndTick != 0 && static_cast<s32>(timeGetTime() - m_castEndTick) >= 0) return 0;
     if (m_startDelayMs > 0) {
         if (timeGetTime() - m_lastProcessTick < m_startDelayMs) return 1;
@@ -8236,6 +8260,90 @@ void CRagEffect::RenderMagicCell(const matrix& viewMatrix)
     }
 }
 
+bool CRagEffect::ProcessLeaderOfThePack()
+{
+    const u32 now = timeGetTime();
+    const CRenderObject* caster = ResolveCurrentMaster();
+    if (!caster || now - m_presentationStartTick >= kLeaderOfThePackDurationMs) return false;
+
+    constexpr float followTimeMs = 140.0f;
+    constexpr float snapDistance = 40.0f;
+    const vector3d delta = AddVec3(caster->m_pos, ScaleVec3(m_cachedPos, -1.0f));
+    const float distanceSquared = delta.x * delta.x + delta.z * delta.z;
+    if (distanceSquared > snapDistance * snapDistance) {
+        m_cachedPos = caster->m_pos;
+    } else {
+        const float follow = 1.0f - std::exp(-static_cast<float>(now - m_lastProcessTick) / followTimeMs);
+        m_cachedPos = AddVec3(m_cachedPos, ScaleVec3(delta, follow));
+    }
+    m_lastProcessTick = now;
+    return true;
+}
+
+void CRagEffect::RenderLeaderOfThePack(const matrix& viewMatrix)
+{
+    const auto* caster = dynamic_cast<const CGameActor*>(ResolveCurrentMaster());
+    if (!g_session.m_isEffectOn || !caster || !caster->m_isVisible || !caster->m_isVisibleBody) return;
+
+    const u32 elapsedMs = timeGetTime() - m_presentationStartTick;
+    if (elapsedMs >= kLeaderOfThePackDurationMs) return;
+    const float fade = (std::min)({1.0f, elapsedMs / 400.0f, (kLeaderOfThePackDurationMs - elapsedMs) / 750.0f});
+    const float opacity = fade * fade * (3.0f - 2.0f * fade);
+    const CActRes* actions = g_resMgr.GetAs<CActRes>(kWargActPath);
+    if (!actions) return;
+
+    const float cellSize = static_cast<float>(g_world.m_attr ? g_world.m_attr->m_zoom : 5);
+    const float radius = cellSize * kLeaderOfThePackRadiusCells;
+    const float dx = caster->m_pos.x - m_cachedPos.x;
+    const float dz = caster->m_pos.z - m_cachedPos.z;
+    const bool walking = dx * dx + dz * dz > 0.25f;
+    const float walkHeading = std::atan2(dx, -dz) * (180.0f / kPi);
+    CTexture* glow = GetSoftGlowTexture(false);
+
+    for (int wolf = 0; wolf < kLeaderOfThePackWolfCount; ++wolf) {
+        const float heading = 45.0f + wolf * (360.0f / kLeaderOfThePackWolfCount);
+        const float angle = heading * (kPi / 180.0f);
+        vector3d position{m_cachedPos.x + radius * std::sin(angle), m_cachedPos.y,
+            m_cachedPos.z - radius * std::cos(angle)};
+        position.y = ResolveGroundHeight(position);
+        tlvertex3d anchor{};
+        if (!ProjectPoint(position, viewMatrix, &anchor)) continue;
+        const float scale = ResolveEffectPixelRatio(anchor);
+        if (!std::isfinite(scale) || scale <= 0.0f) continue;
+
+        const int action = walking ? 8 + Get8Dir(walkHeading) : Get8Dir(heading);
+        const int motionCount = actions->GetMotionCount(action);
+        if (motionCount == 0) continue;
+        const float frameMs = actions->GetDelay(action) * kActDelayUnitMs;
+        const int motion = (static_cast<int>(elapsedMs / frameMs) + wolf) % motionCount;
+        const auto* frame = GetBakedEffectSpriteFrame(kWargActPath, kWargSprPath, action, motion);
+        if (!frame) continue;
+
+        const float width = frame->width * scale;
+        const float height = frame->height * scale;
+        const float pivotX = frame->pivotX * scale;
+        const float pivotY = frame->pivotY * scale;
+        anchor.z = (std::max)(0.0f, anchor.z - kEffectSpriteDepthBias);
+        tlvertex3d aura = anchor;
+        aura.x += width * 0.5f - pivotX;
+        aura.y += height * 0.5f - pivotY;
+        const float auraSort = anchor.oow * 0.9999f;
+        const u32 glowColor = (static_cast<u32>(opacity * 110.0f) << 24) | 0x00EF2630u;
+        SubmitScreenQuad(aura, glow, 0.0f, 0.0f, width * 1.65f, height * 1.75f,
+            glowColor, D3DBLEND_ONE, auraSort, 1, true);
+
+        const float phase = elapsedMs * 0.004f + angle;
+        aura.x += std::cos(phase) * width * 0.40f;
+        aura.y += std::sin(phase) * height * 0.42f;
+        RenderSoulWisp(aura, width * 0.13f, opacity * 0.6f, 0.6f,
+            phase * (180.0f / kPi), 0x00FF3C35u, 0x00FF8A72u, true, auraSort);
+
+        const u32 spriteColor = (static_cast<u32>(opacity * 255.0f) << 24) | 0x00FFFFFFu;
+        SubmitScreenQuadPivot(anchor, frame->texture, pivotX, pivotY, width, height, 0.0f,
+            spriteColor, D3DBLEND_INVSRCALPHA, anchor.oow, 1);
+    }
+}
+
 void CRagEffect::RenderGrandCross(const matrix& viewMatrix)
 {
     if (!g_session.m_isEffectOn || !m_presentationStarted || !m_presentationTexture) return;
@@ -8826,6 +8934,7 @@ void CRagEffect::Render(matrix* viewMatrix)
     if (m_handler == Handler::BodyBurst) RenderBodyBurst(*viewMatrix);
     if (m_handler == Handler::GuardSphere) RenderGuardSphere(*viewMatrix);
     if (m_handler == Handler::GrandCross) RenderGrandCross(*viewMatrix);
+    if (m_handler == Handler::LeaderOfThePack) RenderLeaderOfThePack(*viewMatrix);
     if (m_handler == Handler::MagicCell) RenderMagicCell(*viewMatrix);
     if (m_handler == Handler::SonicWave) RenderSonicWave(*viewMatrix);
     if (m_handler == Handler::SoulExchange) RenderSoulExchange(*viewMatrix);

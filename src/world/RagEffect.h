@@ -112,6 +112,7 @@ constexpr int kRagEffectSphereWater = 50079;
 constexpr int kRagEffectSphereSlotFirst = 50084;
 constexpr int kRagEffectSphereSlotLast = 50087;
 constexpr int kRagEffectMagicCell = 50106;
+constexpr int kRagEffectLeaderOfThePack = 50301;
 
 class CRagEffect;
 
@@ -270,6 +271,8 @@ private:
     vector3d m_strTravelOrigin{};
     float m_strFrameIntervalMs = 0.0f;
     int m_strPlaysRemaining = 1;
+    int m_strStartFrame = 0;
+    int m_strEndFrame = -1;
     int m_strFadeOutFrame = -1;
     int m_strFadeOutFrames = 0;
     bool m_presentationBottomEffect = false;
@@ -322,6 +325,7 @@ private:
         FlameBreath,
         GroundCircle,
         GrandCross,
+        LeaderOfThePack,
         SpriteFlash,
         SpriteGlow,
         CastCone,
@@ -392,6 +396,8 @@ private:
     void RenderFlameBreath(const matrix& viewMatrix);
     void RenderGroundCircle(const matrix& viewMatrix);
     void RenderGrandCross(const matrix& viewMatrix);
+    bool ProcessLeaderOfThePack();
+    void RenderLeaderOfThePack(const matrix& viewMatrix);
     void StartBuffEffect();
     void RenderCastCone(const matrix& viewMatrix);
     void RenderDanceRays(const matrix& viewMatrix);

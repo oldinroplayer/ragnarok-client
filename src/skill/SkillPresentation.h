@@ -129,6 +129,8 @@ struct SkillEffectPresentation {
     float strTravelOffsetYPx = 0.0f; // Shift the artwork vertically in authored pixels.
     bool loop = false;
     int playCount = 1; // Total STR playbacks, including the first.
+    int startFrame = 0; // Zero-based first STR frame.
+    int endFrame = -1; // Exclusive STR frame limit; -1 uses the clip's end.
     int fadeOutFrame = -1;
     int fadeOutFrames = 0;
     bool replayWav = false; // Replay the WAV when a finite STR playback restarts.

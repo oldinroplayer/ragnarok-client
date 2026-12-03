@@ -37,6 +37,7 @@
 namespace {
 
 constexpr int kSkillIdRend = 953;
+constexpr int kSkillIdCamouflage = 2247;
 // Screen-pixel gap between the actor's top and the casting bar's bottom.
 constexpr int kCastingBarActorGapPx = 4;
 
@@ -5068,9 +5069,8 @@ bool CGameActor::BeginSkillPresentation(int skillId, const std::string& name, u3
     }
     m_lastPresentedSkillId = skillId;
     m_lastSkillPresentationTick = now;
-    // Rend is an automatic attack: keep its presentation without creating or
-    // refreshing a skill-name shout over the actor.
-    if (skillId != kSkillIdRend && !name.empty()) {
+    // Automatic Rend attacks and Camouflage omit the overhead skill name.
+    if (skillId != kSkillIdRend && skillId != kSkillIdCamouflage && !name.empty()) {
         m_skillNameText = shout.empty() ? name : shout;
         if (shout.empty()) {
             while (!m_skillNameText.empty() && m_skillNameText.back() == '!') {

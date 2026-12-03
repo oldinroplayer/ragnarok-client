@@ -36,6 +36,8 @@
 -- saturation_percent = 100 (default) keeps STR colors; 0 gives a white/gray glow.
 -- ground_plane = true lays an STR flat on the ground; rotation_speed is radians per second.
 -- play_count = 1 (default) sets total STR playbacks; use 2 to play twice, then stop.
+-- start_frame = 0 (default) selects the first authored STR frame to play.
+-- end_frame limits playback to frames before that index. Omit it to play through the end.
 -- replay_wav = true repeats an STR's WAV on each additional play_count playback.
 -- ignore_server_wav = true ignores server sound packets for that effect's WAV.
 -- additional_strs adds simultaneous STR layers with the same attachment, styling, and lifetime.
@@ -211,6 +213,10 @@ return {
             wav = [[data\wav\effect\ef_beginspell.wav]],
             trigger = "casting",
         },
+        [2458] = { -- SK_HT_CALL_WARG
+            wav = [[data\wav\effect\ef_beginspell.wav]],
+            trigger = "casting",
+        },
         [2460] = { -- SK_SA_SUMMONELEMENTAL
             wav = [[data\wav\effect\ef_beginspell.wav]],
             trigger = "casting",
@@ -218,6 +224,10 @@ return {
         [383] = { -- SK_HT_WINDRACER
             wav = [[data\wav\tornado_fury.wav]],
             trigger = "casting",
+        },
+        [129] = { -- SK_FC_BLITZBEAT
+            wav = [[data\wav\falconassault.wav]],
+            trigger = "damage",
         },
         [381] = { -- SK_FC_FALCONASSAULT
             wav = [[data\wav\fassault.wav]],
@@ -473,6 +483,14 @@ return {
             shout = "Elemental Action II!",
             skill_motion_type = 7,
         },
+        [918] = { -- SK_HT_WARG_TRAINING
+            name = "Warg Training",
+            source_once_per_cast = true,
+            source = {
+                { effect_id = 50297 },
+                { effect_id = 50298 },
+            },
+        },
         [919] = { -- SK_HT_FALCONRY
             name = "Falconry",
             cast_motion_type = 1,
@@ -489,6 +507,37 @@ return {
                     effect_id = 50282,
                     str = [[data\texture\effect\medialevotum\medialevotum\medialevotum.str]],
                     wav = [[data\wav\call_falcon.wav]],
+                },
+            },
+        },
+        [2458] = { -- SK_HT_CALL_WARG
+            name = "Warg Training",
+            cast_motion_type = 1,
+            skill_motion_type = 1,
+            source_once_per_cast = true,
+            casting = {
+                {
+                    effect_id = 50296,
+                    str = [[data\texture\effect\judgement_cross\judgement_cross_cast\judgement_cross_cast.str]],
+                    loop = true,
+                    saturation_percent = 0,
+                    tint = 0x911616,
+                },
+            },
+            source = {
+                {
+                    effect_id = 50297,
+                    str = [[data\texture\effect\judgement_cross\judgement_cross_cast\judgement_cross_cast.str]],
+                    wav = [[data\wav\wolf_stand.wav]],
+                    saturation_percent = 0,
+                    tint = 0x911616,
+                },
+                {
+                    effect_id = 50298,
+                    str = [[data\texture\effect\impact_crater\impact_crater_moon_bottom\impact_crater_moon_bottom.str]],
+                    end_frame = 26,
+                    play_count = 2,
+                    screen_offset_y_px = -125,
                 },
             },
         },
@@ -3286,13 +3335,33 @@ return {
                 },
             },
         },
+        [2243] = { -- SK_WG_SLASH
+            name = "Slash",
+            target = {
+                {
+                    effect_id = 50299,
+                    str = [[data\texture\effect\impact_crater\impact_crater\impact_crater.str]],
+                    wav = [[data\wav\were_wolf_damage.wav]],
+                },
+            },
+        },
+        [922] = { -- SK_WG_CRUNCH
+            name = "Crunch",
+            target = {
+                {
+                    effect_id = 50300,
+                    str = [[data\texture\effect\helltree\hell_howling\hell_howling.str]],
+                    additional_strs = {
+                        [[data\texture\effect\helltree\hell_dusty\hell_dusty.str]],
+                    },
+                    wav = [[data\wav\were_wolf_damage.wav]],
+                },
+            },
+        },
         [129] = { -- SK_FC_BLITZBEAT
             name = "Blitz Beat",
             target = {
-                {
-                    effect_id = 50281,
-                    str = [[data\texture\effect\]] .. "\195\202\189\194\180\222" .. "2.str",
-                },
+                { effect_id = 1068 },
             },
         },
         [380] = { -- SK_RA_FALCONEYES
@@ -3308,7 +3377,35 @@ return {
         [381] = { -- SK_FC_FALCONASSAULT
             name = "Falcon Assault",
             target = {
-                { effect_id = 1068 },
+                {
+                    effect_id = 50281,
+                    str = [[data\texture\effect\mobile_ef02.str]],
+                    start_frame = 30,
+                },
+            },
+        },
+        [822] = { -- SK_RA_SPIRITANIMAL
+            name = "Spirit Animal",
+            source = {
+                {
+                    effect_id = 50294,
+                    str = [[data\texture\effect\religio\religio\religio.str]],
+                    -- saturation_percent = 0,
+                    -- tint = 0x4080FF,
+                    -- play_count = 2,
+                    -- screen_offset_y_px = -150,
+                    wav = [[data\wav\effect\cd_religio.wav]],
+                    bottom_effect = true,
+                },
+                {
+                    effect_id = 50295,
+                    str = [[data\texture\effect\guardianshield\guardianshield_bottom\guardianshield_bottom.str]],
+                    bottom_effect = true,
+                    bottom_offset_px = 35,
+                    saturation_percent = 0,
+                    tint = 0x4080FF,
+                    play_count = 2,
+                },
             },
         },
         [512] = { -- SK_RA_ZEPHYRSNIPING

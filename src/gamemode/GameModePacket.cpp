@@ -91,6 +91,7 @@ constexpr u16 kSkillIdElementalRockTomb = 915;
 constexpr u16 kSkillIdElementalHydroPump = 916;
 constexpr u16 kSkillIdElementalWindSlash = 8434;
 constexpr u16 kSkillIdElementalEarthSpike = 8439;
+constexpr u16 kSkillIdWargTraining = 918;
 constexpr u16 kSkillIdFalconry = 919;
 constexpr u16 kSkillIdBookRead = 5078;
 constexpr u16 kSkillIdMarionetteControl = 396;
@@ -529,6 +530,9 @@ constexpr int kPaganPartyPerformanceDurationMs = 8'000;
 constexpr int kDeepSleepLullabyPerformanceDurationMs = 2'000;
 constexpr u16 kSkillIdParry = 356;
 constexpr u16 kSkillIdSoulBurn = 375;
+constexpr u16 kSkillIdWargSlash = 2243;
+constexpr u16 kSkillIdWargCrunch = 922;
+constexpr u16 kSkillIdLeaderOfThePack = 923;
 constexpr u16 kSkillIdFalconBlitzBeat = 129;
 constexpr u16 kSkillIdFalconAssaultAttack = 381;
 constexpr u16 kSkillIdWindRacer = 383;
@@ -1230,6 +1234,28 @@ void HandleFriendlyCompanionVitals(CGameMode& mode, const PacketView& packet)
         ReadLE32(packet.data + 18), ReadLE32(packet.data + 22) };
 }
 
+bool IsElementalPresent(const CGameActor& elemental)
+{
+    return !elemental.m_isElementalDeathCorpse && elemental.m_elementalRemoveAfterTick == 0
+        && elemental.m_stateId != kGameActorDeathStateId;
+}
+
+bool HasActiveLocalElemental(CGameMode& mode)
+{
+    if (mode.m_ownedElementalGid != 0) {
+        // The owner packet can arrive before the summon actor is resolved.
+        const CGameActor* elemental = ResolveNotifyEffectActor(mode, mode.m_ownedElementalGid);
+        if (!elemental || IsElementalPresent(*elemental)) return true;
+    }
+
+    for (const auto& [gid, vitals] : mode.m_companionVitals) {
+        if (!IsLocalActorId(vitals.ownerAid)) continue;
+        const CGameActor* elemental = ResolveNotifyEffectActor(mode, gid);
+        if (elemental && elemental->m_objectType == 10 && IsElementalPresent(*elemental)) return true;
+    }
+    return false;
+}
+
 u16 ResolveActiveElementalTintLevel(const CGameMode& mode, const CGameActor& caster)
 {
     for (const auto& [gid, vitals] : mode.m_companionVitals) {
@@ -1240,8 +1266,7 @@ u16 ResolveActiveElementalTintLevel(const CGameMode& mode, const CGameActor& cas
         const auto it = mode.m_runtimeActors.find(gid);
         if (it == mode.m_runtimeActors.end()) continue;
         const CGameActor* elemental = it->second;
-        if (!elemental || elemental->m_objectType != 10 || elemental->m_isElementalDeathCorpse
-            || elemental->m_stateId == kGameActorDeathStateId) continue;
+        if (!elemental || elemental->m_objectType != 10 || !IsElementalPresent(*elemental)) continue;
         switch (elemental->m_job) {
         case 2116: return 4; // Agni
         case 2119: return 3; // Aqua
@@ -6227,6 +6252,12 @@ void HandleSkillCastAck(CGameMode& mode, const PacketView& packet)
     const u32 property = ReadLE32(packet.data + 16);
     const int castTimeMs = static_cast<int>(ReadLE32(packet.data + 20));
 
+    // The server can acknowledge these casts before checking for a summon.
+    if ((skillId == kSkillIdFalconry || skillId == kSkillIdWargTraining || skillId == kSkillIdElementalControl)
+        && IsLocalActorId(srcGid) && !HasActiveLocalElemental(mode)) {
+        return;
+    }
+
     CGameActor* sourceActor = ResolveCombatActor(mode, srcGid, true);
     CGameActor* targetActor = dstGid != 0 ? ResolveCombatActor(mode, dstGid, true) : nullptr;
     if (!sourceActor) {
@@ -6248,7 +6279,8 @@ void HandleSkillCastAck(CGameMode& mode, const PacketView& packet)
         ? sourceActor->ConsumeElementalSummonRequestLevel() : 0;
     const u16 elementalTintLevel = skillId == kSkillIdElementalControl
         ? ResolveActiveElementalTintLevel(mode, *sourceActor) : 0;
-    const bool completeFromCastAck = skillId == kSkillIdFalconry || elementalTintLevel != 0;
+    const bool completeFromCastAck = skillId == kSkillIdWargTraining
+        || skillId == kSkillIdFalconry || elementalTintLevel != 0;
     sourceActor->m_localCastCompletionSkillId = 0;
 
     // A fresh acknowledgement re-arms only this skill, including instant casts.
@@ -6808,6 +6840,10 @@ void HandleSkillNoDamageNotify(CGameMode& mode, const PacketView& packet)
     if (sourceActor && sourceActor == targetActor && result != 0 && skillId == kSkillIdStasis) {
         EmitGroundSkillEffects(mode, skillId, levelOrAmount, sourceActor->m_pos);
     }
+    if (sourceActor && sourceActor == targetActor && result != 0 && skillId == kSkillIdLeaderOfThePack) {
+        sourceActor->RemoveEffectById(kRagEffectLeaderOfThePack);
+        sourceActor->LaunchEffect(kRagEffectLeaderOfThePack);
+    }
 
     if (targetActor && result != 0 && skillId == kSkillIdHeal) {
         EmitRecoveryNumber(sourceActor, targetActor, levelOrAmount, kRecoveryHpNumberColor);
@@ -6855,6 +6891,7 @@ void HandleSkillNoDamageNotify(CGameMode& mode, const PacketView& packet)
         // Elemental attack notifications target the summoner; their damage packets
         // identify the victim. Soul Burn also supplies its target effects with damage.
         if (!repeatedWindmillPoemSelfNotify && skillId != kSkillIdSoulBurn
+            && skillId != kSkillIdWargSlash && skillId != kSkillIdWargCrunch
             && skillId != kSkillIdFalconBlitzBeat && skillId != kSkillIdFalconAssaultAttack
             && skillId != kSkillIdElementalIcicle
             && skillId != kSkillIdElementalFireball && skillId != kSkillIdElementalInferno
